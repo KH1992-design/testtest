@@ -316,20 +316,33 @@ function importData(j, mode) {
   } else S = inc;
   save(); runAutoSave();
 }
-function download(name, text, type) {
-  const blob = new Blob([text], { type });
-  const file = new File([blob], name, { type });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    navigator.share({ files: [file], title: name }).catch(() => { });
-  } else {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  }
+function fileFor(name, text, type) { return { name, blob: new Blob([text], { type }), type }; }
+function saveLocal(f) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f.blob); a.download = f.name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function canShareFile(f) { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([f.blob], f.name, { type: f.type })] })); } catch (e) { return false; } }
+async function shareFile(f) { try { await navigator.share({ files: [new File([f.blob], f.name, { type: f.type })], title: f.name }); return true; } catch (e) { return false; } }
+let pendingFile = null;
+function sheetExport(f, isBackup) {
+  pendingFile = { f, isBackup };
+  openSheet(`<span class="h2">${isBackup ? 'Back-up maken' : 'Exporteren naar Excel'}</span>
+  <span class="hint">Bestand: <b>${esc(f.name)}</b></span>
+  <button class="btn" data-a="expsave">Opslaan op deze telefoon</button>
+  <span class="hint">Komt in je map <b>Downloads</b>. Je vindt het terug in de app <b>Bestanden</b> (of <b>Mijn bestanden</b>) → <b>Downloads</b>.</span>
+  ${canShareFile(f) ? `<button class="btn2" data-a="expshare">Delen of bewaren in Google Drive, e-mail…</button><span class="hint">Kies in het menu bijvoorbeeld <b>Drive</b> om de back-up veilig online te bewaren.</span>` : ''}`);
+}
+async function doExport(how) {
+  if (!pendingFile) return; const { f, isBackup } = pendingFile;
+  let ok = true;
+  if (how === 'share') ok = await shareFile(f); else saveLocal(f);
+  if (!ok) { toast('Niet gedeeld'); return; }
+  if (isBackup) { S.settings.lastBackup = todayStr(); save(); }
+  closeSheet(); pendingFile = null;
+  toast(how === 'share' ? 'Gedeeld' : 'Opgeslagen in Downloads'); render();
 }
 function makeBackup() {
-  S.settings.lastBackup = todayStr(); save();
-  download(`budgetplanner-backup-${todayStr()}.json`, JSON.stringify(S, null, 1), 'application/json');
-  toast('Back-up gemaakt'); render();
+  sheetExport(fileFor(`budgetplanner-backup-${todayStr()}.json`, JSON.stringify(S, null, 1), 'application/json'), true);
 }
 function makeCsv() {
   const rows = [['Datum', 'Soort', 'Categorie', 'Post / pot', 'Bedrag', 'Notitie']];
@@ -341,7 +354,7 @@ function makeCsv() {
     rows.push([t.date, soort[t.type] || t.type, c || '', p, String(r2(sign * t.amount)).replace('.', ','), t.note || '']);
   }
   const csv = '﻿' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
-  download(`budgetplanner-export-${todayStr()}.csv`, csv, 'text/csv');
+  sheetExport(fileFor(`budgetplanner-export-${todayStr()}.csv`, csv, 'text/csv'), false);
 }
 
 /* ================= UI-status ================= */
@@ -588,7 +601,7 @@ function viewSettings() {
   <div class="card"><span class="h3">Algemeen</span>
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
-  <span class="hint">Budgetplanner · versie 2 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 3 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -765,6 +778,8 @@ const actions = {
   },
   catdetail: v => { const c = cat(v); const l = txIn(ui.month).filter(t => t.type === 'expense' && t.catId === v).sort((a, b) => b.date > a.date ? 1 : -1); openSheet(`<span class="h2">${esc(c?.name || 'Categorie')}</span><span class="hint">${mLabel(ui.month)}</span><div class="list">${l.map(txRow).join('')}</div>`); },
   backup: makeBackup,
+  expsave: () => doExport('save'),
+  expshare: () => doExport('share'),
   csv: makeCsv,
   import: v => fileImport(v),
   impgo: v => { try { importData(sheetState.json, v); closeSheet(); toast('Gegevens ingelezen'); render(); } catch (e) { toast('Dit bestand kan niet gelezen worden'); } },
