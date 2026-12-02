@@ -345,6 +345,10 @@ function makeCsv() {
 }
 
 /* ================= UI-status ================= */
+let installPrompt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; render(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('App geïnstalleerd'); render(); });
 const ui = { tab: 'start', month: curMonth(), kTab: 'vast', oTab: 'maand', year: +curMonth().slice(0, 4), filter: null };
 let sheetState = null;
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); }
@@ -393,9 +397,15 @@ function fixedProgress(m) {
   return { due: r2(due), paid: r2(paid), n, nPaid };
 }
 
+function installBanner() {
+  if (isStandalone()) return '';
+  if (installPrompt) return `<div class="banner" style="background:#ECEAFF">${svg('down', 20)}<span style="flex:1">Installeer de Budgetplanner als app op je telefoon.</span><button class="mini" style="background:#5B4BDB;color:#fff" data-a="install">Installeren</button></div>`;
+  return `<div class="banner" style="background:#ECEAFF;flex-direction:column;align-items:flex-start;gap:4px"><b>Nog niet als app geïnstalleerd</b><span style="font-weight:600">Open dit adres in <b>Chrome</b>, tik op ⋮ en kies <b>App installeren</b> (of <b>Toevoegen aan startscherm</b> → <b>Installeren</b>).</span></div>`;
+}
 function viewWelcome() {
   return `<div class="deco" style="width:240px;height:240px;background:#FFE3DF;top:-90px;right:-80px"></div>
   <div class="wrap" style="padding-top:30px">
+  ${installBanner()}
   <span class="h1" style="font-size:32px">Welkom bij je Budgetplanner</span>
   <span class="hint" style="font-size:15px">Alles blijft op dit toestel bewaard. Er gaat niets naar het internet.</span>
   <div class="card"><span class="h3">Heb je een startbestand of back-up?</span><span class="hint">Kies het bestand (bv. <b>startgegevens.json</b>) om al je posten, vaste kosten en spaarpotten in te lezen.</span>
@@ -415,6 +425,7 @@ function viewStart() {
   <div class="wrap">
   <div class="head"><div class="t"><span class="sub">${groet}</span><span class="h1">Ons budget</span></div>
   <div class="row-btns"><button class="ibtn" data-a="month" data-v="-1" aria-label="Vorige maand">${svg('left', 18)}</button><button class="ibtn" data-a="month" data-v="1" aria-label="Volgende maand">${svg('right', 18)}</button><button class="ibtn" data-a="tab" data-v="instellingen" aria-label="Instellingen en back-up">${svg('gear', 20)}</button></div></div>
+  ${installBanner()}
   ${oud ? `<button class="banner" data-a="backup" style="border:0;text-align:left">${svg('down', 20)}<span>${lb ? 'Je laatste back-up is meer dan een maand oud.' : 'Je hebt nog geen back-up gemaakt.'} Tik om er nu een te maken.</span></button>` : ''}
   <div class="hero" style="background:#5B4BDB">
   <div class="deco" style="width:150px;height:150px;background:rgba(255,255,255,.10);right:-40px;top:-50px"></div>
@@ -577,7 +588,7 @@ function viewSettings() {
   <div class="card"><span class="h3">Algemeen</span>
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
-  <span class="hint">Budgetplanner · versie 1 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 2 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -703,6 +714,7 @@ function fileImport(mode) {
 }
 const actions = {
   close: closeSheet,
+  install: async () => { if (!installPrompt) return; installPrompt.prompt(); try { await installPrompt.userChoice; } catch (e) { } installPrompt = null; render(); },
   tab: v => { ui.tab = v; ui.filter = null; window.scrollTo(0, 0); render(); },
   month: v => { ui.month = mAdd(ui.month, +v); ui.year = +ui.month.slice(0, 4); render(); },
   year: v => { ui.year += +v; render(); },

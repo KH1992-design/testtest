@@ -1,10 +1,11 @@
 // Budgetplanner – service worker: maakt de app offline beschikbaar.
 // Verhoog VERSIE bij elke nieuwe versie van de app.
-const VERSIE = 'budgetplanner-v1';
+const VERSIE = 'budgetplanner-v2';
 const BESTANDEN = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSIE).then(c => c.addAll(BESTANDEN)).then(() => self.skipWaiting()));
+  // Elk bestand apart bewaren: één ontbrekend bestand mag de installatie niet blokkeren
+  e.waitUntil(caches.open(VERSIE).then(c => Promise.all(BESTANDEN.map(f => c.add(f).catch(() => null)))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
