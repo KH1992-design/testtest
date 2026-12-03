@@ -82,6 +82,7 @@ nav .plus{width:58px;height:58px;margin-top:-30px;border-radius:21px;background:
 #sheet.open{display:block}
 #sheet .dim{position:absolute;inset:0;background:rgba(28,43,51,.45)}
 #sheet .panel{position:absolute;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;max-height:92vh;overflow-y:auto;background:#fff;border-radius:30px 30px 0 0;padding:10px 20px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+#sheet .panel>*{flex-shrink:0}
 #sheet .grip{align-self:center;width:44px;height:5px;border-radius:3px;background:#DCD8FF;flex:none}
 .fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:800;color:var(--muted)}
 .fld input,.fld select,.fld textarea{height:52px;border:2px solid #E4E1F7;border-radius:16px;background:var(--bg);padding:0 14px;font-size:16px;font-weight:700;color:var(--ink);width:100%;outline:none}
@@ -208,7 +209,7 @@ const dLabel = d => `${+d.slice(8)} ${MK[+d.slice(5, 7) - 1]}`;
 
 /* ================= Gegevens ================= */
 function emptyState() {
-  return { formaat: FORMAAT, versie: 1, settings: { spaarDag: 2, firstSaveMonth: curMonth(), hide: false, lastBackup: null }, categories: [], incomePosts: [], fixed: [], pots: [], tx: [], skips: {} };
+  return { formaat: FORMAAT, versie: 1, settings: { spaarDag: 2, firstSaveMonth: curMonth(), hide: false, lastBackup: null }, categories: [], incomePosts: [], fixed: [], pots: [], tx: [], skips: {}, snapshots: {} };
 }
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.formaat === FORMAAT) return migrate(s); } catch (e) { }
@@ -277,9 +278,31 @@ function monthTotals(m) {
   return { ink: r2(ink), uit: r2(uit), sp: r2(sp), auto: r2(auto), over: r2(ink - uit - sp) };
 }
 
+/* Historiek: maandelijkse 'foto' van de standen op de spaardag */
+function balanceAt(p, d) {
+  let b = r2(p.start || 0);
+  for (const t of S.tx) if (t.potId === p.id && t.date <= d) {
+    if (t.type === 'save') b += t.amount; else if (t.type === 'withdraw') b -= t.amount; else if (t.type === 'correction') b += t.amount;
+  }
+  return r2(b);
+}
+function makeSnapshot(m, d) {
+  const pots = S.pots.filter(p => !(p.firstMonth && m < p.firstMonth && (p.startDate || '') > d)).filter(p => !p.startDate || p.startDate <= d || (p.firstMonth && p.firstMonth <= m))
+    .map(p => ({ id: p.id, name: p.name, group: p.group, sub: p.sub || null, bal: balanceAt(p, d) }));
+  return { date: d, taken: todayStr(), pots };
+}
+function snapTotals(sn) {
+  const t = { total: 0, eigen: 0, kindjes: 0, pensioen: 0, klein: 0, spaar: 0, beleggingen: 0 };
+  for (const p of (sn?.pots || [])) { t.total += p.bal; t[p.group] = (t[p.group] || 0) + p.bal; if (p.group === 'eigen') t[p.sub || 'spaar'] += p.bal; }
+  for (const k in t) t[k] = r2(t[k]);
+  return t;
+}
+const snapMonths = () => Object.keys(S.snapshots || {}).sort();
+
 /* Automatisch sparen op de spaardag */
 function runAutoSave() {
   if (!S || !S.pots.length) return false;
+  if (!S.snapshots) S.snapshots = {};
   const day = +S.settings.spaarDag || 2;
   const now = new Date();
   let last = curMonth();
@@ -295,6 +318,7 @@ function runAutoSave() {
       S.tx.push({ id: uid(), type: 'save', auto: true, potId: p.id, month: m, date: `${m}-${pad(day)}`, amount: r2(p.monthly) });
       changed = true;
     }
+    if (!S.snapshots[m]) { S.snapshots[m] = makeSnapshot(m, `${m}-${pad(day)}`); changed = true; }
     m = mAdd(m, 1);
   }
   if (changed) save();
@@ -384,7 +408,7 @@ let installPrompt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; render(); });
 window.addEventListener('appinstalled', () => { installPrompt = null; toast('App geïnstalleerd'); render(); });
-const ui = { tab: 'start', month: curMonth(), kTab: 'vast', oTab: 'maand', year: +curMonth().slice(0, 4), filter: null };
+const ui = { hTab: 'maand', hYear: +curMonth().slice(0, 4), tab: 'start', month: curMonth(), kTab: 'vast', oTab: 'maand', year: +curMonth().slice(0, 4), filter: null };
 let sheetState = null;
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); }
 
@@ -393,7 +417,7 @@ function render() {
   document.body.classList.toggle('hide', !!(S && S.settings.hide));
   const app = document.getElementById('app');
   if (!S) { app.innerHTML = viewWelcome(); document.getElementById('nav').innerHTML = ''; return; }
-  const v = { start: viewStart, inkomsten: viewInkomsten, kosten: viewKosten, sparen: viewSparen, overzicht: viewOverzicht, instellingen: viewSettings }[ui.tab] || viewStart;
+  const v = { start: viewStart, inkomsten: viewInkomsten, kosten: viewKosten, sparen: viewSparen, overzicht: viewOverzicht, instellingen: viewSettings, historiek: viewHistoriek }[ui.tab] || viewStart;
   app.innerHTML = v();
   renderNav();
 }
@@ -401,7 +425,7 @@ function renderNav() {
   const it = [['start', 'home', 'Start'], ['inkomsten', 'wallet', 'Inkomsten'], ['kosten', 'list', 'Kosten'], ['+'], ['sparen', 'coin', 'Sparen'], ['overzicht', 'chart', 'Overzicht']];
   document.getElementById('nav').innerHTML = it.map(([k, i, l]) => k === '+'
     ? `<button class="plus" data-a="add" aria-label="Toevoegen">${svg('plus', 28, '#1C2B33', 2.8)}</button>`
-    : `<button class="${ui.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${svg(i, 24)}${l}</button>`).join('');
+    : `<button class="${ui.tab === k || (k === 'sparen' && ui.tab === 'historiek') ? 'on' : ''}" data-a="tab" data-v="${k}">${svg(i, 24)}${l}</button>`).join('');
 }
 function monthNav(title) {
   return `<div class="head">
@@ -566,9 +590,66 @@ function viewSparen() {
   <div class="head"><div class="t"><span class="sub">Stand op ${dLabel(todayStr())}</span><span class="h1">Sparen</span></div><button class="pill" data-a="potnew">${svg('plus', 16)}Nieuwe pot</button></div>
   <div class="tiles">${tiles}</div>
   <div class="grid2"><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="deposit">${svg('plus', 18, '#C93A80', 2.6)}Extra storten</button><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="withdraw">${svg('minus', 18, '#C93A80', 2.6)}Uit pot halen</button></div>
-  <span class="h2">Overzicht</span>
+  <div class="line"><span class="h2">Overzicht</span><button class="mini" data-a="tab" data-v="historiek">Historiek ›</button></div>
   ${groups}
   </div>`;
+}
+const diffTxt = (a, b) => b == null ? '' : `<span class="ds amt" style="white-space:nowrap;color:${a - b >= 0 ? 'var(--vio2)' : '#B3261E'};font-weight:800">${a - b >= 0 ? '+ ' : '− '}${fmt(Math.abs(a - b))}</span>`;
+function viewHistoriek() {
+  const months = snapMonths();
+  const seg = `<div class="seg" style="grid-template-columns:1fr 1fr"><button class="${ui.hTab !== 'jaar' ? 'on' : ''}" data-a="htab" data-v="maand">Per maand</button><button class="${ui.hTab === 'jaar' ? 'on' : ''}" data-a="htab" data-v="jaar">Per jaar</button></div>`;
+  const head = `<div class="head"><button class="ibtn" data-a="tab" data-v="sparen" aria-label="Terug">${svg('left', 20)}</button><div class="t" style="align-items:center"><span class="sub">Sparen</span><span class="h1" style="font-size:24px">Historiek</span></div><span style="width:44px"></span></div>`;
+  const intro = `<span class="hint">Elke maand op de ${S.settings.spaarDag}e bewaart de app een foto van alle standen, na de automatische stortingen.</span>`;
+  if (!months.length) return `<div class="wrap">${head}${seg}${intro}<div class="empty">Nog geen foto's. De eerste wordt gemaakt op de volgende spaardag.</div></div>`;
+  let body = '';
+  const breakdown = t => `Eigen vermogen ${fmt0(t.eigen)} · Kindjes ${fmt0(t.kindjes)} · Pensioen ${fmt0(t.pensioen)}`;
+  if (ui.hTab === 'jaar') {
+    const years = [...new Set(months.map(m => m.slice(0, 4)))].sort().reverse();
+    body = `<div class="list">${years.map((y, i) => {
+      const lastM = months.filter(m => m.startsWith(y)).pop(); const t = snapTotals(S.snapshots[lastM]);
+      const py = years[i + 1]; const prevM = py ? months.filter(m => m.startsWith(py)).pop() : months.filter(m => m.startsWith(y))[0];
+      const pt = prevM && prevM !== lastM ? snapTotals(S.snapshots[prevM]) : null;
+      return `<button class="item" data-a="snap" data-v="${lastM}"><div class="ico" style="background:var(--lav)">${svg('chart', 21, '#4335B8')}</div><div class="grow"><span class="nm">${y}</span><span class="ds">Stand ${mLabel(lastM).toLowerCase()} · ${py ? 't.o.v. ' + py : 'sinds ' + mLabel(prevM).toLowerCase()}</span><span class="ds amt">${breakdown(t)}</span></div><span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="val">${A(t.total)}</span>${pt ? diffTxt(t.total, pt.total) : ''}</span></button>`;
+    }).join('')}</div>`;
+  } else {
+    const y = String(ui.hYear || +curMonth().slice(0, 4));
+    const ym = months.filter(m => m.startsWith(y));
+    const max = Math.max(1, ...ym.map(m => snapTotals(S.snapshots[m]).total));
+    const bars = Array.from({ length: 12 }, (_, i) => { const m = `${y}-${pad(i + 1)}`; const t = S.snapshots[m] ? snapTotals(S.snapshots[m]) : null;
+      const hgt = v => Math.round(v / max * 118);
+      return `<div class="c"><div style="display:flex;flex-direction:column-reverse;height:120px;width:14px;border-radius:5px;overflow:hidden">${t ? GROUPS.map(g => `<div style="height:${hgt(Math.max(0, t[g.id]))}px;background:${g.color}"></div>`).join('') : ''}</div><span>${MK[i]}</span></div>`; }).join('');
+    body = `<div class="head" style="min-height:44px"><button class="ibtn" data-a="hyear" data-v="-1" aria-label="Vorig jaar">${svg('left', 18)}</button><span class="h2">${y}</span><button class="ibtn" data-a="hyear" data-v="1" aria-label="Volgend jaar">${svg('right', 18)}</button></div>
+    <div class="card"><div class="line"><span class="h3">Standen per maand</span><span class="ds" style="display:flex;gap:8px">${GROUPS.map(g => `<span><i class="dot" style="background:${g.color}"></i> ${g.name.split(' ')[0]}</span>`).join('')}</span></div><div class="bars" role="img" aria-label="Spaarstanden per maand">${bars}</div></div>
+    <div class="list">${ym.length ? ym.slice().reverse().map(m => { const t = snapTotals(S.snapshots[m]); const i = months.indexOf(m); const pt = i > 0 ? snapTotals(S.snapshots[months[i - 1]]) : null;
+      return `<button class="item" data-a="snap" data-v="${m}"><div class="ico" style="background:var(--lav)">${svg('coin', 21, '#4335B8')}</div><div class="grow"><span class="nm">${mLabel(m)}</span><span class="ds">Foto van ${dLabel(S.snapshots[m].date)}</span><span class="ds amt">${breakdown(t)}</span></div><span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="val">${A(t.total)}</span>${pt ? diffTxt(t.total, pt.total) : ''}</span></button>`; }).join('') : '<div class="empty">Geen foto\'s in dit jaar.</div>'}</div>`;
+  }
+  return `<div class="deco" style="width:200px;height:200px;background:#FDE2EF;top:-80px;right:-60px"></div><div class="wrap">${head}${seg}${intro}${body}</div>`;
+}
+function potChart(p, y) {
+  const cm = curMonth(); const firstM = (p.startDate || cm).slice(0, 7);
+  const vals = Array.from({ length: 12 }, (_, i) => { const m = `${y}-${pad(i + 1)}`; return (m > cm || m < firstM) ? null : balanceAt(p, m === cm ? todayStr() : `${m}-31`); });
+  const have = vals.filter(v => v != null); const max = Math.max(1, ...have.map(v => Math.abs(v)));
+  const c = potColor(p);
+  const bars = vals.map((v, i) => `<div class="c"><span class="amt" style="font-size:9px;font-weight:800;color:var(--muted);white-space:nowrap;min-height:11px">${v != null && (i === vals.lastIndexOf(have[have.length - 1]) || i === vals.indexOf(have[0])) ? fmt0(v).replace('€ ', '') : ''}</span><div style="width:16px;height:${v != null ? Math.max(3, Math.round(Math.abs(v) / max * 100)) : 0}px;border-radius:5px;background:${i === +cm.slice(5) - 1 && String(y) === cm.slice(0, 4) ? c : tint(c, .55)}"></div><span>${MK[i]}</span></div>`).join('');
+  const first = have[0], last = have[have.length - 1];
+  return `<div class="card" style="background:var(--bg);padding:14px"><div class="line"><button class="ibtn" style="width:36px;height:36px" data-a="potyear" data-v="-1" aria-label="Vorig jaar">${svg('left', 16)}</button><span class="h3">Verloop ${y}</span><button class="ibtn" style="width:36px;height:36px" data-a="potyear" data-v="1" aria-label="Volgend jaar">${svg('right', 16)}</button></div>
+  ${have.length ? `<div class="bars" style="align-items:flex-end;height:140px" role="img" aria-label="Verloop van de stand per maand in ${y}">${bars}</div><div class="line" style="font-size:13px"><span>Stand op het einde van elke maand</span>${have.length > 1 ? diffTxt(last, first) : ''}</div>` : '<span class="hint">Geen gegevens voor dit jaar.</span>'}</div>`;
+}
+function sheetSnap(m) {
+  const sn = S.snapshots[m]; if (!sn) return; const months = snapMonths(); const i = months.indexOf(m);
+  const prev = i > 0 ? S.snapshots[months[i - 1]] : null; const pb = id => prev?.pots.find(p => p.id === id)?.bal;
+  const t = snapTotals(sn); const pt = prev ? snapTotals(prev) : null;
+  const rows = ps => ps.map(p => `<div class="line" style="padding:4px 0"><span style="font-weight:700">${esc(p.name)}</span><span style="display:flex;gap:8px;align-items:baseline">${pb(p.id) != null ? diffTxt(p.bal, pb(p.id)) : ''}<span class="val">${A(p.bal)}</span></span></div>`).join('');
+  const sec = (name, color, val, pval, ps, indent) => ps.length ? `<div style="display:flex;flex-direction:column;gap:2px;${indent ? 'margin-left:10px;padding-left:10px;border-left:3px solid ' + tint(color, .35) : ''}"><div class="line" style="font-size:${indent ? 14 : 16}px;font-weight:800"><span><i class="dot" style="background:${color}"></i> ${name}</span><span style="display:flex;gap:8px;align-items:baseline">${pval != null ? diffTxt(val, pval) : ''}<span class="val">${A(val)}</span></span></div>${rows(ps)}</div>` : '';
+  let html = '';
+  for (const g of GROUPS) {
+    const gp = sn.pots.filter(p => p.group === g.id); if (!gp.length) continue;
+    if (g.id === 'eigen') {
+      html += `<div class="line" style="font-size:17px;font-weight:800"><span><i class="dot" style="background:${g.color}"></i> ${g.name}</span><span style="display:flex;gap:8px;align-items:baseline">${pt ? diffTxt(t.eigen, pt.eigen) : ''}<span class="val">${A(t.eigen)}</span></span></div>`;
+      for (const s of SUBS) html += sec(s.name, s.color, t[s.id], pt ? pt[s.id] : null, gp.filter(p => (p.sub || 'spaar') === s.id), true);
+    } else html += sec(g.name, g.color, t[g.id], pt ? pt[g.id] : null, gp, false);
+  }
+  openSheet(`<span class="h2">${mLabel(m)}</span><span class="hint">Foto van de standen op ${dLabel(sn.date)} ${sn.date.slice(0, 4)}${prev ? ' · verschil t.o.v. ' + mLabel(months[i - 1]).toLowerCase() : ''}</span>${html}`);
 }
 function donut(parts, total) {
   const C = 2 * Math.PI * 52; let off = 0;
@@ -632,7 +713,8 @@ function viewSettings() {
   <div class="card"><span class="h3">Algemeen</span>
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
-  <span class="hint">Budgetplanner · versie 7 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Opslag gebruikt: ${Math.max(1, Math.round(((localStorage.getItem(KEY) || '').length) / 1024))} kB van ongeveer 5.000 kB.</span>
+  <span class="hint">Budgetplanner · versie 8 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -717,7 +799,7 @@ function saveFixed() {
   const c = cat(catId); if (c && !c.posts.includes(name)) c.posts.push(name);
   save(); closeSheet(); toast('Opgeslagen'); render();
 }
-function sheetPot(id, preset) {
+function sheetPot(id, preset, year) {
   const p = id ? pot(id) : null;
   if (!p) {
     openSheet(`<span class="h2">${preset === 'eigen:beleggingen' ? 'Nieuwe belegging' : 'Nieuwe spaarpot'}</span><label class="fld">Naam<input id="p-name"></label>
@@ -727,8 +809,10 @@ function sheetPot(id, preset) {
     <button class="btn" data-a="pnewsave">Opslaan</button>`); return;
   }
   const b = potBalance(p);
+  const chart = potChart(p, year || +curMonth().slice(0, 4));
   const hist = S.tx.filter(t => t.potId === p.id).sort((a, c) => c.date > a.date ? 1 : -1).slice(0, 8);
   openSheet(`<div style="display:flex;align-items:center;gap:12px">${iconBox(potColor(p), 'coin')}<div class="grow"><span class="h2">${esc(p.name)}</span><span class="ds">${potLabel(p)} · nu ${A(b)}</span></div></div>
+  ${chart}
   <label class="fld">Nieuwe stand<input id="p-bal" class="bigin" inputmode="decimal" value="${String(b).replace('.', ',')}"></label>
   <div class="fld">Reden<div class="seg" style="grid-template-columns:1fr 1fr"><button class="on" data-a="preason" data-v="Waardeschommeling">Waardeschommeling</button><button data-a="preason" data-v="Correctie">Correctie</button></div></div>
   <span class="hint">Het verschil komt in de historiek van de pot. Het telt niet mee als inkomst, uitgave of spaarbedrag van de maand.</span>
@@ -737,7 +821,7 @@ function sheetPot(id, preset) {
   <label class="fld">Naam<input id="p-name" value="${esc(p.name)}"></label>
   <div class="grid2"><label class="fld">Onderdeel<select id="p-group">${placeOptions(placeOf(p))}</select></label><label class="fld">Per maand<input id="p-month" inputmode="decimal" value="${String(p.monthly || 0).replace('.', ',')}"></label></div>
   <div class="grid2"><button class="btn2" data-a="pinfosave">Bewaar</button><button class="btn2 red" data-a="pdel">Pot verwijderen</button></div>
-  ${hist.length ? `<span class="h3">Historiek</span><div class="list">${hist.map(txRow).join('')}</div>` : ''}`, { id, reason: 'Waardeschommeling' });
+  ${hist.length ? `<span class="h3">Historiek</span><div class="list">${hist.map(txRow).join('')}</div>` : ''}`, { id, reason: 'Waardeschommeling', year: year || +curMonth().slice(0, 4) });
 }
 
 /* ================= Acties ================= */
@@ -758,6 +842,10 @@ function fileImport(mode) {
 }
 const actions = {
   close: closeSheet,
+  htab: v => { ui.hTab = v; render(); },
+  hyear: v => { ui.hYear += +v; render(); },
+  snap: v => sheetSnap(v),
+  potyear: v => sheetPot(sheetState.id, null, (sheetState.year || +curMonth().slice(0, 4)) + +v),
   install: async () => { if (!installPrompt) return; installPrompt.prompt(); try { await installPrompt.userChoice; } catch (e) { } installPrompt = null; render(); },
   tab: v => { ui.tab = v; ui.filter = null; window.scrollTo(0, 0); render(); },
   month: v => { ui.month = mAdd(ui.month, +v); ui.year = +ui.month.slice(0, 4); render(); },
