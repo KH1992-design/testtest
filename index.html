@@ -119,9 +119,13 @@ const KEY = 'budgetplanner.data.v1';
 const FORMAAT = 'budgetplanner-backup';
 const GROUPS = [
   { id: 'eigen', name: 'Eigen vermogen', color: '#5B4BDB' },
-  { id: 'beleggingen', name: 'Beleggingen', color: '#C2410C' },
   { id: 'kindjes', name: 'Kindjes', color: '#3D68D8' },
   { id: 'pensioen', name: 'Pensioen', color: '#C93A80' }
+];
+const SUBS = [
+  { id: 'klein', name: 'Kleine spaarrekening', color: '#7A6FF0' },
+  { id: 'spaar', name: 'Spaarrekening', color: '#5B4BDB' },
+  { id: 'beleggingen', name: 'Beleggingen', color: '#C2410C' }
 ];
 const PALET = ['#4C7CF0', '#F5B82E', '#8C6CF0', '#F368A6', '#FF8A4C', '#2BB3E0', '#E2574C', '#7A6FF0', '#D99A1E', '#C93A80', '#3D68D8', '#B06AE0', '#FF6B5A', '#5B9BD5', '#A97142', '#6C7A89'];
 const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
@@ -214,7 +218,13 @@ function migrate(s) {
   const e = emptyState();
   for (const k of Object.keys(e)) if (s[k] === undefined) s[k] = e[k];
   s.settings = Object.assign({}, e.settings, s.settings);
-  if (!s.settings.mig4) { for (const p of s.pots || []) if (p.group === 'eigen' && /curvo/i.test(p.name)) p.group = 'beleggingen'; s.settings.mig4 = true; }
+  if (!s.settings.mig5) {
+    for (const p of s.pots || []) {
+      if (p.group === 'beleggingen') { p.group = 'eigen'; p.sub = 'beleggingen'; }
+      else if (p.group === 'eigen' && !p.sub) p.sub = /kleine\s*spaar/i.test(p.name) ? 'klein' : 'spaar';
+    }
+    s.settings.mig5 = true;
+  }
   return s;
 }
 let S = load();
@@ -225,6 +235,12 @@ const pot = id => S.pots.find(p => p.id === id);
 const fixedById = id => S.fixed.find(f => f.id === id);
 const incomeById = id => S.incomePosts.find(p => p.id === id);
 const group = id => GROUPS.find(g => g.id === id) || GROUPS[0];
+const subOf = id => SUBS.find(s => s.id === id) || SUBS[1];
+const potColor = p => p && p.group === 'eigen' ? subOf(p.sub).color : group(p?.group).color;
+const potLabel = p => p && p.group === 'eigen' ? `Eigen vermogen · ${subOf(p.sub).name}` : group(p?.group).name;
+const placeOptions = sel => [...SUBS.map(s => [`eigen:${s.id}`, `Eigen vermogen – ${s.name}`]), ...GROUPS.filter(g => g.id !== 'eigen').map(g => [g.id, g.name])].map(([v, l]) => `<option value="${v}" ${sel === v ? 'selected' : ''}>${l}</option>`).join('');
+const placeOf = p => p.group === 'eigen' ? `eigen:${p.sub || 'spaar'}` : p.group;
+function setPlace(p, v) { const [g, s] = String(v).split(':'); p.group = g; if (g === 'eigen') p.sub = s || 'spaar'; else delete p.sub; }
 
 function amountFor(f, m) {
   if (f.overrides && f.overrides[m] != null) return f.overrides[m];
@@ -302,8 +318,10 @@ function fromStart(j) {
   }
   for (const i of (j.inkomsten || [])) s.incomePosts.push({ id: uid(), name: i.post, amount: i.bedrag ?? null });
   for (const d of (j.sparen || [])) {
-    const g = GROUPS.find(x => x.name.toLowerCase() === String(d.deel).toLowerCase()) || GROUPS[0];
-    for (const p of (d.potten || [])) s.pots.push({ id: uid(), name: p.naam, group: g.id, monthly: p.maandbedrag || 0, start: p.stand || 0, startDate: p.standOp || todayStr(), firstMonth: p.standVoorStortingVan || s.settings.firstSaveMonth });
+    const dn = String(d.deel || '').toLowerCase(); const sn = String(d.subdeel || '').toLowerCase();
+    const g = dn === 'beleggingen' ? GROUPS[0] : (GROUPS.find(x => x.name.toLowerCase() === dn) || GROUPS[0]);
+    const sub = dn === 'beleggingen' ? 'beleggingen' : (SUBS.find(x => x.name.toLowerCase() === sn) || {}).id;
+    for (const p of (d.potten || [])) s.pots.push({ id: uid(), name: p.naam, group: g.id, sub: g.id === 'eigen' ? (sub || (/kleine\s*spaar/i.test(p.naam) ? 'klein' : 'spaar')) : undefined, monthly: p.maandbedrag || 0, start: p.stand || 0, startDate: p.standOp || todayStr(), firstMonth: p.standVoorStortingVan || s.settings.firstSaveMonth });
   }
   return s;
 }
@@ -352,7 +370,7 @@ function makeCsv() {
   const rows = [['Datum', 'Soort', 'Categorie', 'Post / pot', 'Bedrag', 'Notitie']];
   const soort = { expense: 'Uitgave', income: 'Inkomst', save: 'Gespaard', withdraw: 'Uit pot', correction: 'Correctie pot' };
   for (const t of S.tx.slice().sort((a, b) => a.date < b.date ? -1 : 1)) {
-    const c = t.catId ? cat(t.catId)?.name : (t.type === 'income' ? 'Inkomsten' : (t.potId ? group(pot(t.potId)?.group).name : ''));
+    const c = t.catId ? cat(t.catId)?.name : (t.type === 'income' ? 'Inkomsten' : (t.potId ? potLabel(pot(t.potId)) : ''));
     const p = t.post || (t.potId ? pot(t.potId)?.name : '') || '';
     const sign = (t.type === 'expense' || t.type === 'withdraw') ? -1 : 1;
     rows.push([t.date, soort[t.type] || t.type, c || '', p, String(r2(sign * t.amount)).replace('.', ','), t.note || '']);
@@ -396,7 +414,7 @@ function txRow(t) {
   let color = '#5B4BDB', ic = 'tag', name = '', sub = '', sign = '', valStyle = '';
   if (t.type === 'expense') { const c = cat(t.catId); color = c?.color || '#6C7A89'; ic = catIcon(c?.name); name = t.post || c?.name || 'Uitgave'; sub = (c?.name || '') ; sign = '− '; }
   else if (t.type === 'income') { ic = 'up'; name = t.post || 'Inkomst'; sub = 'Inkomsten'; sign = '+ '; valStyle = 'color:var(--vio2)'; }
-  else { const p = pot(t.potId); const g = group(p?.group); color = g.color; ic = 'coin'; name = p?.name || 'Pot';
+  else { const p = pot(t.potId); color = potColor(p); ic = 'coin'; name = p?.name || 'Pot';
     sub = t.type === 'save' ? (t.auto ? 'Automatisch gespaard' : 'Extra gestort') : t.type === 'withdraw' ? 'Uit pot gehaald' : 'Stand aangepast';
     sign = t.type === 'withdraw' ? '− ' : (t.type === 'correction' ? (t.amount < 0 ? '− ' : '+ ') : ''); }
   return `<button class="item" data-a="tx" data-v="${t.id}">${iconBox(color, ic)}<div class="grow"><span class="nm">${esc(name)}</span><span class="ds">${esc(sub)} · ${dLabel(t.date)}${t.note ? ' · ' + esc(t.note) : ''}</span></div><span class="val" style="${valStyle}">${A(t.amount, sign)}</span></button>`;
@@ -525,25 +543,33 @@ function viewKosten() {
   return `<div class="deco" style="width:200px;height:200px;background:#FFF1C9;top:-80px;right:-60px"></div><div class="wrap">${monthNav('Kosten')}${seg}${body}</div>`;
 }
 
+function potItem(p) {
+  return `<button class="item" data-a="pot" data-v="${p.id}">${iconBox(potColor(p), 'coin')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(p.name)}</span><span class="ds">${p.monthly > 0 ? fmt(p.monthly) + ' / maand · automatisch op de ' + S.settings.spaarDag + 'e' : 'Geen vaste storting'}</span></div><span class="val">${A(potBalance(p))}</span>${svg('pen', 16, '#5B6B73')}</button>`;
+}
+const sumPots = ps => ps.reduce((a, p) => a + potBalance(p), 0);
 function viewSparen() {
-  const tiles = GROUPS.map(g => { const sum = S.pots.filter(p => p.group === g.id).reduce((a, p) => a + potBalance(p), 0);
-    return `<div style="background:${g.color};border-radius:20px;padding:12px;color:#fff;display:flex;flex-direction:column;gap:4px;min-width:0"><span style="font-size:12px;font-weight:700">${g.name}</span><span class="f" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="amt">${fmt0(sum)}</span></span></div>`; }).join('');
+  const tiles = GROUPS.map(g => `<div style="background:${g.color};border-radius:20px;padding:12px;color:#fff;display:flex;flex-direction:column;gap:4px;min-width:0"><span style="font-size:12px;font-weight:700">${g.name}</span><span class="f" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="amt">${fmt0(sumPots(S.pots.filter(p => p.group === g.id)))}</span></span></div>`).join('');
+  const head = (g, sum) => `<div class="ghead"><span style="font-family:Fredoka,sans-serif;font-size:18px;font-weight:600"><i class="dot" style="background:${g.color}"></i>${g.name}</span><span class="f" style="color:var(--vio2)">${A(sum)}</span></div>`;
   const groups = GROUPS.map(g => {
-    const ps = S.pots.filter(p => p.group === g.id); if (!ps.length && g.id !== 'beleggingen') return '';
-    const sum = ps.reduce((a, p) => a + potBalance(p), 0);
-    return `<div class="list"><div class="ghead"><span style="font-family:Fredoka,sans-serif;font-size:18px;font-weight:600"><i class="dot" style="background:${g.color}"></i>${g.name}</span><span class="f" style="color:var(--vio2)">${A(sum)}</span></div>
-    ${ps.map(p => `<button class="item" data-a="pot" data-v="${p.id}">${iconBox(g.color, 'coin')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(p.name)}</span><span class="ds">${p.monthly > 0 ? fmt(p.monthly) + ' / maand · automatisch op de ' + S.settings.spaarDag + 'e' : 'Geen vaste storting'}</span></div><span class="val">${A(potBalance(p))}</span>${svg('pen', 16, '#5B6B73')}</button>`).join('')}
-    ${g.id === 'beleggingen' ? `<button class="btn2" data-a="potnew" data-v="beleggingen">+ Belegging toevoegen</button>` : ''}</div>`;
+    const ps = S.pots.filter(p => p.group === g.id);
+    if (g.id === 'eigen') {
+      const subs = SUBS.map(s => {
+        const sp = ps.filter(p => (p.sub || 'spaar') === s.id); if (!sp.length && s.id !== 'beleggingen') return '';
+        return `<div class="list" style="margin-left:10px;padding-left:10px;border-left:3px solid ${tint(s.color, .35)}"><div class="ghead" style="padding-top:2px"><span style="font-size:15px"><i class="dot" style="background:${s.color}"></i>${s.name}</span><span class="val" style="font-size:14px">${A(sumPots(sp))}</span></div>${sp.map(potItem).join('')}${s.id === 'beleggingen' ? `<button class="btn2" data-a="potnew" data-v="eigen:beleggingen">+ Belegging toevoegen</button>` : ''}</div>`;
+      }).join('');
+      return `<div class="list">${head(g, sumPots(ps))}${subs}</div>`;
+    }
+    if (!ps.length) return '';
+    return `<div class="list">${head(g, sumPots(ps))}${ps.map(potItem).join('')}</div>`;
   }).join('');
   return `<div class="deco" style="width:210px;height:210px;background:#FDE2EF;top:-90px;right:-60px"></div><div class="wrap">
   <div class="head"><div class="t"><span class="sub">Stand op ${dLabel(todayStr())}</span><span class="h1">Sparen</span></div><button class="pill" data-a="potnew">${svg('plus', 16)}Nieuwe pot</button></div>
-  <div class="tiles g4">${tiles}</div>
+  <div class="tiles">${tiles}</div>
   <div class="grid2"><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="deposit">${svg('plus', 18, '#C93A80', 2.6)}Extra storten</button><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="withdraw">${svg('minus', 18, '#C93A80', 2.6)}Uit pot halen</button></div>
   <span class="h2">Overzicht</span>
-  ${groups || '<div class="empty">Nog geen spaarpotten.</div>'}
+  ${groups}
   </div>`;
 }
-
 function donut(parts, total) {
   const C = 2 * Math.PI * 52; let off = 0;
   const arcs = parts.map(p => { const len = total ? p.v / total * C : 0; const s = `<circle cx="70" cy="70" r="52" fill="none" stroke="${p.c}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}"/>`; off += len; return s; }).join('');
@@ -582,7 +608,7 @@ function viewJaar(seg) {
   ${seg}
   <div class="card"><div class="line"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span class="val">${A(T.ink)}</span></div><div class="line"><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span><span class="val">${A(T.uit, '− ')}</span></div><div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(T.sp, T.sp < 0 ? '+ ' : '− ')}</span></div><div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span>Over</span><span class="val">${A(T.over, T.over < 0 ? '− ' : '')}</span></div></div>
   <div class="card"><div class="line"><span class="h3">Per maand</span><span class="ds" style="display:flex;gap:10px"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span></span></div><div class="bars" role="img" aria-label="Inkomsten en uitgaven per maand">${bars}</div></div>
-  <span class="h3" style="font-size:18px">Gespaard in ${y}</span><div class="tiles g4">${gs}</div></div>`;
+  <span class="h3" style="font-size:18px">Gespaard in ${y}</span><div class="tiles">${gs}</div></div>`;
 }
 
 function viewSettings() {
@@ -602,11 +628,11 @@ function viewSettings() {
   <div class="card"><span class="h3">Inkomstenposten</span>
   ${S.incomePosts.map(p => `<div class="line"><span>${esc(p.name)}<span class="ds"> · ${p.amount ? 'verwacht ' + fmt(p.amount) : 'geen vast bedrag'}</span></span><span class="row-btns"><button class="mini" data-a="incedit" data-v="${p.id}">Wijzig</button><button class="mini red" data-a="incdel" data-v="${p.id}">Wis</button></span></div>`).join('')}
   <button class="btn2" data-a="incadd">+ Nieuwe inkomstenpost</button></div>
-  <div class="card"><span class="h3">Spaarpotten</span>${S.pots.map(p => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="pot" data-v="${p.id}"><span>${esc(p.name)}<span class="ds"> · ${group(p.group).name}</span></span><span class="val">${A(potBalance(p))} ›</span></button>`).join('')}<button class="btn2" data-a="potnew">+ Nieuwe pot</button></div>
+  <div class="card"><span class="h3">Spaarpotten</span>${S.pots.map(p => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="pot" data-v="${p.id}"><span>${esc(p.name)}<span class="ds"> · ${potLabel(p)}</span></span><span class="val">${A(potBalance(p))} ›</span></button>`).join('')}<button class="btn2" data-a="potnew">+ Nieuwe pot</button></div>
   <div class="card"><span class="h3">Algemeen</span>
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
-  <span class="hint">Budgetplanner · versie 5 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 7 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -632,7 +658,7 @@ function sheetAdd(kind) {
     fields = `<label class="fld">Post<select id="f-inc">${S.incomePosts.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}<option value="">Andere inkomst</option></select></label>`;
   } else {
     fields = `<div class="seg" style="grid-template-columns:1fr 1fr"><button class="${kind === 'deposit' ? 'on' : ''}" data-a="addkind" data-v="deposit">Extra storten</button><button class="${kind === 'withdraw' ? 'on' : ''}" data-a="addkind" data-v="withdraw">Uit pot halen</button></div>
-    <label class="fld">Pot<select id="f-pot">${GROUPS.map(g => `<optgroup label="${g.name}">${S.pots.filter(p => p.group === g.id).map(p => `<option value="${p.id}">${esc(p.name)} (${fmt(potBalance(p))})</option>`).join('')}</optgroup>`).join('')}</select></label>
+    <label class="fld">Pot<select id="f-pot">${[...SUBS.map(s => [`Eigen vermogen – ${s.name}`, S.pots.filter(p => p.group === 'eigen' && (p.sub || 'spaar') === s.id)]), ...GROUPS.filter(g => g.id !== 'eigen').map(g => [g.name, S.pots.filter(p => p.group === g.id)])].filter(([, l]) => l.length).map(([lab, l]) => `<optgroup label="${lab}">${l.map(p => `<option value="${p.id}">${esc(p.name)} (${fmt(potBalance(p))})</option>`).join('')}</optgroup>`).join('')}</select></label>
     ${kind === 'withdraw' ? '<span class="hint">Voeg de uitgave waarvoor je het geld gebruikt apart toe als uitgave.</span>' : ''}`;
   }
   openSheet(`<div class="line"><span class="h2">Toevoegen</span><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="close" aria-label="Sluiten">${svg('x', 20)}</button></div>${seg}
@@ -694,22 +720,22 @@ function saveFixed() {
 function sheetPot(id, preset) {
   const p = id ? pot(id) : null;
   if (!p) {
-    openSheet(`<span class="h2">${preset === 'beleggingen' ? 'Nieuwe belegging' : 'Nieuwe spaarpot'}</span><label class="fld">Naam<input id="p-name"></label>
-    <label class="fld">Deel<select id="p-group">${GROUPS.map(g => `<option value="${g.id}" ${preset === g.id ? 'selected' : ''}>${g.name}</option>`).join('')}</select></label>
+    openSheet(`<span class="h2">${preset === 'eigen:beleggingen' ? 'Nieuwe belegging' : 'Nieuwe spaarpot'}</span><label class="fld">Naam<input id="p-name"></label>
+    <label class="fld">Onderdeel<select id="p-group">${placeOptions(preset || 'eigen:spaar')}</select></label>
     <div class="grid2"><label class="fld">Huidige stand<input id="p-start" inputmode="decimal" placeholder="0,00"></label><label class="fld">Per maand<input id="p-month" inputmode="decimal" placeholder="0,00"></label></div>
     <span class="hint">Het maandbedrag wordt automatisch gespaard op de ${S.settings.spaarDag}e, vanaf de volgende spaardag.</span>
     <button class="btn" data-a="pnewsave">Opslaan</button>`); return;
   }
   const b = potBalance(p);
   const hist = S.tx.filter(t => t.potId === p.id).sort((a, c) => c.date > a.date ? 1 : -1).slice(0, 8);
-  openSheet(`<div style="display:flex;align-items:center;gap:12px">${iconBox(group(p.group).color, 'coin')}<div class="grow"><span class="h2">${esc(p.name)}</span><span class="ds">${group(p.group).name} · nu ${A(b)}</span></div></div>
+  openSheet(`<div style="display:flex;align-items:center;gap:12px">${iconBox(potColor(p), 'coin')}<div class="grow"><span class="h2">${esc(p.name)}</span><span class="ds">${potLabel(p)} · nu ${A(b)}</span></div></div>
   <label class="fld">Nieuwe stand<input id="p-bal" class="bigin" inputmode="decimal" value="${String(b).replace('.', ',')}"></label>
   <div class="fld">Reden<div class="seg" style="grid-template-columns:1fr 1fr"><button class="on" data-a="preason" data-v="Waardeschommeling">Waardeschommeling</button><button data-a="preason" data-v="Correctie">Correctie</button></div></div>
   <span class="hint">Het verschil komt in de historiek van de pot. Het telt niet mee als inkomst, uitgave of spaarbedrag van de maand.</span>
   <button class="btn" data-a="pbalsave">Stand opslaan</button>
   <span class="h3">Instellingen van de pot</span>
   <label class="fld">Naam<input id="p-name" value="${esc(p.name)}"></label>
-  <div class="grid2"><label class="fld">Deel<select id="p-group">${GROUPS.map(g => `<option value="${g.id}" ${p.group === g.id ? 'selected' : ''}>${g.name}</option>`).join('')}</select></label><label class="fld">Per maand<input id="p-month" inputmode="decimal" value="${String(p.monthly || 0).replace('.', ',')}"></label></div>
+  <div class="grid2"><label class="fld">Onderdeel<select id="p-group">${placeOptions(placeOf(p))}</select></label><label class="fld">Per maand<input id="p-month" inputmode="decimal" value="${String(p.monthly || 0).replace('.', ',')}"></label></div>
   <div class="grid2"><button class="btn2" data-a="pinfosave">Bewaar</button><button class="btn2 red" data-a="pdel">Pot verwijderen</button></div>
   ${hist.length ? `<span class="h3">Historiek</span><div class="list">${hist.map(txRow).join('')}</div>` : ''}`, { id, reason: 'Waardeschommeling' });
 }
@@ -771,9 +797,9 @@ const actions = {
   potnew: v => sheetPot(null, v),
   preason: (v, el) => { sheetState.reason = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
   pbalsave: () => { const p = pot(sheetState.id); const nb = r2(parseAmt(val('p-bal'))); if (isNaN(nb)) { toast('Ongeldig bedrag'); return; } const d = r2(nb - potBalance(p)); if (d === 0) { closeSheet(); return; } S.tx.push({ id: uid(), type: 'correction', potId: p.id, date: todayStr(), amount: d, note: sheetState.reason }); save(); closeSheet(); toast('Stand aangepast'); render(); },
-  pinfosave: () => { const p = pot(sheetState.id); p.name = (val('p-name') || p.name).trim(); p.group = val('p-group'); const mo = r2(parseAmt(val('p-month') || '0')); p.monthly = mo > 0 ? mo : 0; save(); closeSheet(); render(); },
+  pinfosave: () => { const p = pot(sheetState.id); p.name = (val('p-name') || p.name).trim(); setPlace(p, val('p-group')); const mo = r2(parseAmt(val('p-month') || '0')); p.monthly = mo > 0 ? mo : 0; save(); closeSheet(); render(); },
   pdel: () => { const p = pot(sheetState.id); if (!confirm(`Pot "${p.name}" en zijn historiek verwijderen?`)) return; S.pots = S.pots.filter(x => x !== p); S.tx = S.tx.filter(t => t.potId !== p.id); save(); closeSheet(); render(); },
-  pnewsave: () => { const name = (val('p-name') || '').trim(); if (!name) { toast('Geef een naam'); return; } const day = S.settings.spaarDag; const fm = new Date().getDate() >= day ? mAdd(curMonth(), 1) : curMonth(); const mo = r2(parseAmt(val('p-month') || '0')); S.pots.push({ id: uid(), name, group: val('p-group'), start: r2(parseAmt(val('p-start') || '0')) || 0, monthly: mo > 0 ? mo : 0, startDate: todayStr(), firstMonth: fm }); save(); closeSheet(); render(); },
+  pnewsave: () => { const name = (val('p-name') || '').trim(); if (!name) { toast('Geef een naam'); return; } const day = S.settings.spaarDag; const fm = new Date().getDate() >= day ? mAdd(curMonth(), 1) : curMonth(); const mo = r2(parseAmt(val('p-month') || '0')); const np = { id: uid(), name, group: 'eigen', start: r2(parseAmt(val('p-start') || '0')) || 0, monthly: mo > 0 ? mo : 0, startDate: todayStr(), firstMonth: fm }; setPlace(np, val('p-group')); S.pots.push(np); save(); closeSheet(); render(); },
   income: v => {
     const p = incomeById(v), m = ui.month; const t = S.tx.find(x => x.incomeId === v && txMonth(x) === m);
     if (t) { sheetTx(t.id); return; }
