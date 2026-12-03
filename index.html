@@ -35,6 +35,7 @@ a{color:var(--vio);text-decoration:none}
 .hero{border-radius:28px;padding:20px;color:#fff;display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden}
 .hero .big{font-family:Fredoka,sans-serif;font-weight:600;font-size:40px;line-height:1.05}
 .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tiles.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tile{background:rgba(255,255,255,.16);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .tile span:first-child{font-size:12px;font-weight:700}
 .tile span:last-child{font-family:Fredoka,sans-serif;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -118,6 +119,7 @@ const KEY = 'budgetplanner.data.v1';
 const FORMAAT = 'budgetplanner-backup';
 const GROUPS = [
   { id: 'eigen', name: 'Eigen vermogen', color: '#5B4BDB' },
+  { id: 'beleggingen', name: 'Beleggingen', color: '#C2410C' },
   { id: 'kindjes', name: 'Kindjes', color: '#3D68D8' },
   { id: 'pensioen', name: 'Pensioen', color: '#C93A80' }
 ];
@@ -212,6 +214,7 @@ function migrate(s) {
   const e = emptyState();
   for (const k of Object.keys(e)) if (s[k] === undefined) s[k] = e[k];
   s.settings = Object.assign({}, e.settings, s.settings);
+  if (!s.settings.mig4) { for (const p of s.pots || []) if (p.group === 'eigen' && /curvo/i.test(p.name)) p.group = 'beleggingen'; s.settings.mig4 = true; }
   return s;
 }
 let S = load();
@@ -309,6 +312,7 @@ function importData(j, mode) {
   if (j && j.formaat === 'budgetplanner-startgegevens') inc = fromStart(j);
   else if (j && j.formaat === FORMAAT) inc = migrate(j);
   else throw new Error('Onbekend bestand');
+  inc = migrate(inc);
   if (mode === 'merge' && S) {
     const mergeArr = (a, b) => { const ids = new Set(a.map(x => x.id)); for (const x of b) if (!ids.has(x.id)) a.push(x); };
     for (const k of ['categories', 'incomePosts', 'fixed', 'pots', 'tx']) mergeArr(S[k], inc[k]);
@@ -525,14 +529,15 @@ function viewSparen() {
   const tiles = GROUPS.map(g => { const sum = S.pots.filter(p => p.group === g.id).reduce((a, p) => a + potBalance(p), 0);
     return `<div style="background:${g.color};border-radius:20px;padding:12px;color:#fff;display:flex;flex-direction:column;gap:4px;min-width:0"><span style="font-size:12px;font-weight:700">${g.name}</span><span class="f" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="amt">${fmt0(sum)}</span></span></div>`; }).join('');
   const groups = GROUPS.map(g => {
-    const ps = S.pots.filter(p => p.group === g.id); if (!ps.length) return '';
+    const ps = S.pots.filter(p => p.group === g.id); if (!ps.length && g.id !== 'beleggingen') return '';
     const sum = ps.reduce((a, p) => a + potBalance(p), 0);
     return `<div class="list"><div class="ghead"><span style="font-family:Fredoka,sans-serif;font-size:18px;font-weight:600"><i class="dot" style="background:${g.color}"></i>${g.name}</span><span class="f" style="color:var(--vio2)">${A(sum)}</span></div>
-    ${ps.map(p => `<button class="item" data-a="pot" data-v="${p.id}">${iconBox(g.color, 'coin')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(p.name)}</span><span class="ds">${p.monthly > 0 ? fmt(p.monthly) + ' / maand · automatisch op de ' + S.settings.spaarDag + 'e' : 'Geen vaste storting'}</span></div><span class="val">${A(potBalance(p))}</span>${svg('pen', 16, '#5B6B73')}</button>`).join('')}</div>`;
+    ${ps.map(p => `<button class="item" data-a="pot" data-v="${p.id}">${iconBox(g.color, 'coin')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(p.name)}</span><span class="ds">${p.monthly > 0 ? fmt(p.monthly) + ' / maand · automatisch op de ' + S.settings.spaarDag + 'e' : 'Geen vaste storting'}</span></div><span class="val">${A(potBalance(p))}</span>${svg('pen', 16, '#5B6B73')}</button>`).join('')}
+    ${g.id === 'beleggingen' ? `<button class="btn2" data-a="potnew" data-v="beleggingen">+ Belegging toevoegen</button>` : ''}</div>`;
   }).join('');
   return `<div class="deco" style="width:210px;height:210px;background:#FDE2EF;top:-90px;right:-60px"></div><div class="wrap">
   <div class="head"><div class="t"><span class="sub">Stand op ${dLabel(todayStr())}</span><span class="h1">Sparen</span></div><button class="pill" data-a="potnew">${svg('plus', 16)}Nieuwe pot</button></div>
-  <div class="tiles">${tiles}</div>
+  <div class="tiles g4">${tiles}</div>
   <div class="grid2"><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="deposit">${svg('plus', 18, '#C93A80', 2.6)}Extra storten</button><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="withdraw">${svg('minus', 18, '#C93A80', 2.6)}Uit pot halen</button></div>
   <span class="h2">Overzicht</span>
   ${groups || '<div class="empty">Nog geen spaarpotten.</div>'}
@@ -577,7 +582,7 @@ function viewJaar(seg) {
   ${seg}
   <div class="card"><div class="line"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span class="val">${A(T.ink)}</span></div><div class="line"><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span><span class="val">${A(T.uit, '− ')}</span></div><div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(T.sp, T.sp < 0 ? '+ ' : '− ')}</span></div><div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span>Over</span><span class="val">${A(T.over, T.over < 0 ? '− ' : '')}</span></div></div>
   <div class="card"><div class="line"><span class="h3">Per maand</span><span class="ds" style="display:flex;gap:10px"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span></span></div><div class="bars" role="img" aria-label="Inkomsten en uitgaven per maand">${bars}</div></div>
-  <span class="h3" style="font-size:18px">Gespaard in ${y}</span><div class="tiles">${gs}</div></div>`;
+  <span class="h3" style="font-size:18px">Gespaard in ${y}</span><div class="tiles g4">${gs}</div></div>`;
 }
 
 function viewSettings() {
@@ -601,7 +606,7 @@ function viewSettings() {
   <div class="card"><span class="h3">Algemeen</span>
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
-  <span class="hint">Budgetplanner · versie 3 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 5 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -686,11 +691,11 @@ function saveFixed() {
   const c = cat(catId); if (c && !c.posts.includes(name)) c.posts.push(name);
   save(); closeSheet(); toast('Opgeslagen'); render();
 }
-function sheetPot(id) {
+function sheetPot(id, preset) {
   const p = id ? pot(id) : null;
   if (!p) {
-    openSheet(`<span class="h2">Nieuwe spaarpot</span><label class="fld">Naam<input id="p-name"></label>
-    <label class="fld">Deel<select id="p-group">${GROUPS.map(g => `<option value="${g.id}">${g.name}</option>`).join('')}</select></label>
+    openSheet(`<span class="h2">${preset === 'beleggingen' ? 'Nieuwe belegging' : 'Nieuwe spaarpot'}</span><label class="fld">Naam<input id="p-name"></label>
+    <label class="fld">Deel<select id="p-group">${GROUPS.map(g => `<option value="${g.id}" ${preset === g.id ? 'selected' : ''}>${g.name}</option>`).join('')}</select></label>
     <div class="grid2"><label class="fld">Huidige stand<input id="p-start" inputmode="decimal" placeholder="0,00"></label><label class="fld">Per maand<input id="p-month" inputmode="decimal" placeholder="0,00"></label></div>
     <span class="hint">Het maandbedrag wordt automatisch gespaard op de ${S.settings.spaarDag}e, vanaf de volgende spaardag.</span>
     <button class="btn" data-a="pnewsave">Opslaan</button>`); return;
@@ -763,7 +768,7 @@ const actions = {
   xstop: () => { const f = fixedById(sheetState.id); if (f.end) f.end = null; else { if (!confirm(`${f.name} stopzetten? Vanaf ${mLabel(mAdd(ui.month, 1))} verschijnt hij niet meer. Eerdere betalingen blijven bewaard.`)) return; f.end = ui.month; } save(); closeSheet(); render(); },
   xdel: () => { const f = fixedById(sheetState.id); if (!confirm(`${f.name} definitief verwijderen, ook uit alle vorige maanden?`)) return; S.fixed = S.fixed.filter(x => x !== f); S.tx = S.tx.filter(t => t.fixedId !== f.id); save(); closeSheet(); render(); },
   pot: v => sheetPot(v),
-  potnew: () => sheetPot(null),
+  potnew: v => sheetPot(null, v),
   preason: (v, el) => { sheetState.reason = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
   pbalsave: () => { const p = pot(sheetState.id); const nb = r2(parseAmt(val('p-bal'))); if (isNaN(nb)) { toast('Ongeldig bedrag'); return; } const d = r2(nb - potBalance(p)); if (d === 0) { closeSheet(); return; } S.tx.push({ id: uid(), type: 'correction', potId: p.id, date: todayStr(), amount: d, note: sheetState.reason }); save(); closeSheet(); toast('Stand aangepast'); render(); },
   pinfosave: () => { const p = pot(sheetState.id); p.name = (val('p-name') || p.name).trim(); p.group = val('p-group'); const mo = r2(parseAmt(val('p-month') || '0')); p.monthly = mo > 0 ? mo : 0; save(); closeSheet(); render(); },

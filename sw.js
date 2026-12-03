@@ -1,6 +1,6 @@
 // Budgetplanner – service worker: maakt de app offline beschikbaar.
 // Verhoog VERSIE bij elke nieuwe versie van de app.
-const VERSIE = 'budgetplanner-v3';
+const VERSIE = 'budgetplanner-v5';
 const BESTANDEN = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
