@@ -228,8 +228,41 @@ function migrate(s) {
   }
   return s;
 }
-let S = load();
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Opslaan mislukt: ' + e.message); } }
+let S = null;
+/* Opslag in IndexedDB (ruim voldoende voor tientallen jaren), met localStorage als reserve */
+let idb = null;
+function idbOpen() {
+  return new Promise(res => {
+    if (!('indexedDB' in window)) return res(null);
+    try {
+      const r = indexedDB.open('budgetplanner', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null);
+    } catch (e) { res(null); }
+  });
+}
+const idbReq = (mode, fn) => new Promise((res, rej) => { const tx = idb.transaction('kv', mode); const st = tx.objectStore('kv'); const r = fn(st); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+async function loadAsync() {
+  idb = await idbOpen();
+  if (idb) {
+    try {
+      const v = await idbReq('readonly', st => st.get('state'));
+      if (v && v.formaat === FORMAAT) return migrate(v);
+    } catch (e) { }
+  }
+  const old = load(); // oude versies bewaarden in localStorage
+  if (old && idb) { try { await idbReq('readwrite', st => st.put(JSON.parse(JSON.stringify(old)), 'state')); localStorage.removeItem(KEY); } catch (e) { } }
+  return old;
+}
+let saveChain = Promise.resolve();
+function save() {
+  if (!S) return;
+  if (idb) {
+    const snap = JSON.parse(JSON.stringify(S));
+    saveChain = saveChain.then(() => idbReq('readwrite', st => st.put(snap, 'state'))).catch(e => { toast('Opslaan mislukt: ' + (e && e.message || e)); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (x) { } });
+  } else { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Opslaan mislukt: ' + e.message); } }
+}
+async function wipeAll() { try { if (idb) await idbReq('readwrite', st => st.delete('state')); } catch (e) { } localStorage.removeItem(KEY); }
 
 const cat = id => S.categories.find(c => c.id === id);
 const pot = id => S.pots.find(p => p.id === id);
@@ -294,6 +327,7 @@ function makeSnapshot(m, d) {
 function snapTotals(sn) {
   const t = { total: 0, eigen: 0, kindjes: 0, pensioen: 0, klein: 0, spaar: 0, beleggingen: 0 };
   for (const p of (sn?.pots || [])) { t.total += p.bal; t[p.group] = (t[p.group] || 0) + p.bal; if (p.group === 'eigen') t[p.sub || 'spaar'] += p.bal; }
+  t.eigenExcl = t.klein + t.spaar;
   for (const k in t) t[k] = r2(t[k]);
   return t;
 }
@@ -408,7 +442,7 @@ let installPrompt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; render(); });
 window.addEventListener('appinstalled', () => { installPrompt = null; toast('App geïnstalleerd'); render(); });
-const ui = { hTab: 'maand', hYear: +curMonth().slice(0, 4), tab: 'start', month: curMonth(), kTab: 'vast', oTab: 'maand', year: +curMonth().slice(0, 4), filter: null };
+const ui = { hSeries: 'alle', hTab: 'maand', hYear: +curMonth().slice(0, 4), tab: 'start', month: curMonth(), kTab: 'vast', oTab: 'maand', year: +curMonth().slice(0, 4), filter: null };
 let sheetState = null;
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); }
 
@@ -594,6 +628,37 @@ function viewSparen() {
   ${groups}
   </div>`;
 }
+const SERIES = [
+  { id: 'eigen', name: 'Eigen vermogen + beleggingen', color: '#1C2B33', combo: true },
+  { id: 'eigenExcl', name: 'Eigen vermogen', color: '#5B4BDB' },
+  { id: 'beleggingen', name: 'Beleggingen', color: '#C2410C' },
+  { id: 'kindjes', name: 'Kindjes', color: '#3D68D8' },
+  { id: 'pensioen', name: 'Pensioen', color: '#C93A80' }
+];
+function lineChart(labels, rows) {
+  // rows: array (per x) of totals object or null
+  const sel = ui.hSeries || 'alle';
+  const ser = SERIES.filter(s => sel === 'alle' ? !s.combo : s.id === sel);
+  const vals = []; rows.forEach(r => { if (r) ser.forEach(s => vals.push(r[s.id])); });
+  if (!vals.length) return '<span class="hint">Nog geen gegevens.</span>';
+  let lo = Math.min(...vals), hi = Math.max(...vals); if (hi === lo) { hi += 1; lo -= 1; }
+  const pad_ = (hi - lo) * 0.12; lo -= pad_; hi += pad_; if (sel === 'alle' && lo > 0) lo = 0;
+  const W = 320, H = 170, L = 50, R = 8, T = 10, B = 22; const n = labels.length;
+  const x = i => L + (n === 1 ? (W - L - R) / 2 : i * (W - L - R) / (n - 1));
+  const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const big = (hi - lo) >= 9000; const k = v => big && Math.abs(v) >= 10000 ? Math.round(v / 1000) + 'k' : Math.round(v).toLocaleString('nl-BE');
+  let g = '';
+  for (let j = 0; j <= 3; j++) { const v = lo + (hi - lo) * j / 3; g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#ECEAFF" stroke-width="1"/><text x="${L - 4}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="#5B6B73" class="amt">€ ${k(v)}</text>`; }
+  labels.forEach((lab, i) => { if (n <= 12 || i % Math.ceil(n / 12) === 0) g += `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#5B6B73">${lab}</text>`; });
+  for (const s of ser) {
+    const pts = rows.map((r, i) => r ? [x(i), y(r[s.id])] : null);
+    let d = '', pen = false; for (const p of pts) { if (!p) { pen = false; continue; } d += (pen ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1) + ' '; pen = true; }
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${ser.length === 1 ? 3 : 2.4}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    pts.forEach(p => { if (p) g += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${ser.length === 1 ? 3.6 : 2.8}" fill="#fff" stroke="${s.color}" stroke-width="2"/>`; });
+  }
+  const chips = `<div class="chips" style="flex-wrap:wrap"><button class="chip ${sel === 'alle' ? 'on' : ''}" data-a="hseries" data-v="alle">Alle</button>${SERIES.map(s => `<button class="chip ${sel === s.id ? 'on' : ''}" data-a="hseries" data-v="${s.id}"><i class="dot" style="background:${s.color}"></i> ${s.name}</button>`).join('')}</div>`;
+  return `${chips}<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Lijngrafiek van de spaarstanden">${g}</svg>${sel === 'alle' ? '<span class="hint" style="font-size:12px">Eigen vermogen zonder beleggingen. Kies "Eigen vermogen + beleggingen" voor het totaal.</span>' : ''}`;
+}
 const diffTxt = (a, b) => b == null ? '' : `<span class="ds amt" style="white-space:nowrap;color:${a - b >= 0 ? 'var(--vio2)' : '#B3261E'};font-weight:800">${a - b >= 0 ? '+ ' : '− '}${fmt(Math.abs(a - b))}</span>`;
 function viewHistoriek() {
   const months = snapMonths();
@@ -605,7 +670,8 @@ function viewHistoriek() {
   const breakdown = t => `Eigen vermogen ${fmt0(t.eigen)} · Kindjes ${fmt0(t.kindjes)} · Pensioen ${fmt0(t.pensioen)}`;
   if (ui.hTab === 'jaar') {
     const years = [...new Set(months.map(m => m.slice(0, 4)))].sort().reverse();
-    body = `<div class="list">${years.map((y, i) => {
+    const ys = years.slice().reverse();
+    body = `<div class="card"><span class="h3">Verloop per jaar</span>${lineChart(ys, ys.map(y => snapTotals(S.snapshots[months.filter(m => m.startsWith(y)).pop()])))}<span class="hint" style="font-size:12px">Stand op de laatste foto van elk jaar.</span></div><div class="list">${years.map((y, i) => {
       const lastM = months.filter(m => m.startsWith(y)).pop(); const t = snapTotals(S.snapshots[lastM]);
       const py = years[i + 1]; const prevM = py ? months.filter(m => m.startsWith(py)).pop() : months.filter(m => m.startsWith(y))[0];
       const pt = prevM && prevM !== lastM ? snapTotals(S.snapshots[prevM]) : null;
@@ -614,12 +680,9 @@ function viewHistoriek() {
   } else {
     const y = String(ui.hYear || +curMonth().slice(0, 4));
     const ym = months.filter(m => m.startsWith(y));
-    const max = Math.max(1, ...ym.map(m => snapTotals(S.snapshots[m]).total));
-    const bars = Array.from({ length: 12 }, (_, i) => { const m = `${y}-${pad(i + 1)}`; const t = S.snapshots[m] ? snapTotals(S.snapshots[m]) : null;
-      const hgt = v => Math.round(v / max * 118);
-      return `<div class="c"><div style="display:flex;flex-direction:column-reverse;height:120px;width:14px;border-radius:5px;overflow:hidden">${t ? GROUPS.map(g => `<div style="height:${hgt(Math.max(0, t[g.id]))}px;background:${g.color}"></div>`).join('') : ''}</div><span>${MK[i]}</span></div>`; }).join('');
+    const chart = lineChart(MK, Array.from({ length: 12 }, (_, i) => { const m = `${y}-${pad(i + 1)}`; return S.snapshots[m] ? snapTotals(S.snapshots[m]) : null; }));
     body = `<div class="head" style="min-height:44px"><button class="ibtn" data-a="hyear" data-v="-1" aria-label="Vorig jaar">${svg('left', 18)}</button><span class="h2">${y}</span><button class="ibtn" data-a="hyear" data-v="1" aria-label="Volgend jaar">${svg('right', 18)}</button></div>
-    <div class="card"><div class="line"><span class="h3">Standen per maand</span><span class="ds" style="display:flex;gap:8px">${GROUPS.map(g => `<span><i class="dot" style="background:${g.color}"></i> ${g.name.split(' ')[0]}</span>`).join('')}</span></div><div class="bars" role="img" aria-label="Spaarstanden per maand">${bars}</div></div>
+    <div class="card"><span class="h3">Verloop per maand</span>${chart}</div>
     <div class="list">${ym.length ? ym.slice().reverse().map(m => { const t = snapTotals(S.snapshots[m]); const i = months.indexOf(m); const pt = i > 0 ? snapTotals(S.snapshots[months[i - 1]]) : null;
       return `<button class="item" data-a="snap" data-v="${m}"><div class="ico" style="background:var(--lav)">${svg('coin', 21, '#4335B8')}</div><div class="grow"><span class="nm">${mLabel(m)}</span><span class="ds">Foto van ${dLabel(S.snapshots[m].date)}</span><span class="ds amt">${breakdown(t)}</span></div><span style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="val">${A(t.total)}</span>${pt ? diffTxt(t.total, pt.total) : ''}</span></button>`; }).join('') : '<div class="empty">Geen foto\'s in dit jaar.</div>'}</div>`;
   }
@@ -713,8 +776,8 @@ function viewSettings() {
   <div class="card"><span class="h3">Algemeen</span>
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
-  <span class="hint">Opslag gebruikt: ${Math.max(1, Math.round(((localStorage.getItem(KEY) || '').length) / 1024))} kB van ongeveer 5.000 kB.</span>
-  <span class="hint">Budgetplanner · versie 8 · alles blijft op dit toestel.</span></div>
+  <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
+  <span class="hint">Budgetplanner · versie 10 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -845,6 +908,7 @@ const actions = {
   htab: v => { ui.hTab = v; render(); },
   hyear: v => { ui.hYear += +v; render(); },
   snap: v => sheetSnap(v),
+  hseries: v => { ui.hSeries = v; render(); },
   potyear: v => sheetPot(sheetState.id, null, (sheetState.year || +curMonth().slice(0, 4)) + +v),
   install: async () => { if (!installPrompt) return; installPrompt.prompt(); try { await installPrompt.userChoice; } catch (e) { } installPrompt = null; render(); },
   tab: v => { ui.tab = v; ui.filter = null; window.scrollTo(0, 0); render(); },
@@ -911,7 +975,7 @@ const actions = {
   incadd: () => { const n = prompt('Naam van de inkomstenpost:'); if (!n || !n.trim()) return; const a = prompt('Verwacht bedrag per maand (leeg laten mag):', ''); const v = a ? r2(parseAmt(a)) : null; S.incomePosts.push({ id: uid(), name: n.trim(), amount: v > 0 ? v : null }); save(); render(); },
   incedit: v => { const p = incomeById(v); const n = prompt('Naam:', p.name); if (!n) return; const a = prompt('Verwacht bedrag per maand (leeg laten mag):', p.amount ? String(p.amount).replace('.', ',') : ''); p.name = n.trim(); const x = a ? r2(parseAmt(a)) : null; p.amount = x > 0 ? x : null; save(); render(); },
   incdel: v => { const p = incomeById(v); if (!confirm(`Inkomstenpost "${p.name}" wissen? Ontvangen bedragen blijven bewaard.`)) return; S.incomePosts = S.incomePosts.filter(x => x !== p); save(); render(); },
-  wipe: () => { if (!confirm('Alle gegevens op dit toestel wissen? Maak eerst een back-up!')) return; if (!confirm('Zeker? Dit kan niet ongedaan gemaakt worden.')) return; localStorage.removeItem(KEY); S = null; ui.tab = 'start'; render(); }
+  wipe: () => { if (!confirm('Alle gegevens op dit toestel wissen? Maak eerst een back-up!')) return; if (!confirm('Zeker? Dit kan niet ongedaan gemaakt worden.')) return; wipeAll().then(() => { S = null; ui.tab = 'start'; render(); }); }
 };
 function onChange(el) {
   const k = el.dataset.ch;
@@ -926,8 +990,11 @@ document.addEventListener('change', e => { if (e.target.dataset && e.target.data
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S && runAutoSave()) render(); });
 
 /* ================= Start ================= */
-if (S) runAutoSave();
-render();
+(async () => {
+  S = await loadAsync();
+  if (S) runAutoSave();
+  render();
+})();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
 </script>
