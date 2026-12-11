@@ -9,9 +9,13 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; form-action 'none'">
+<link rel="preload" href="fredoka.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="nunito.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* Lettertypes staan in de app zelf (geen verbinding met Google Fonts) */
+@font-face{font-family:Fredoka;font-style:normal;font-weight:300 700;font-display:swap;src:url(fredoka.woff2) format('woff2')}
+@font-face{font-family:Nunito;font-style:normal;font-weight:200 1000;font-display:swap;src:url(nunito.woff2) format('woff2')}
 :root{--bg:#F7F6FF;--ink:#1C2B33;--muted:#5B6B73;--vio:#5B4BDB;--vio2:#4335B8;--lav:#ECEAFF;--coral:#FF6B5A;--pink:#C93A80;--blue:#3D68D8;--card:#FFFFFF}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Nunito,system-ui,sans-serif;font-size:15px}
@@ -105,6 +109,8 @@ body.hide .amt{filter:blur(7px);user-select:none}
 .set h3{margin:6px 0 0}
 .mini{border:0;background:var(--lav);color:var(--vio2);font-weight:800;font-size:13px;height:34px;border-radius:12px;padding:0 12px}
 .mini.red{background:#FFE3DF;color:#B3261E}
+#panel .chip{background:var(--bg)}
+#panel .chip.on{background:var(--lav)}
 </style>
 </head>
 <body>
@@ -113,6 +119,7 @@ body.hide .amt{filter:blur(7px);user-select:none}
 <div id="sheet"><div class="dim" data-a="close"></div><div class="panel" id="panel"></div></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="file" accept=".json,application/json" style="display:none">
+<input type="file" id="pdffile" accept="application/pdf,.pdf" style="display:none">
 <script>
 'use strict';
 /* ================= Basis ================= */
@@ -209,7 +216,7 @@ const dLabel = d => `${+d.slice(8)} ${MK[+d.slice(5, 7) - 1]}`;
 
 /* ================= Gegevens ================= */
 function emptyState() {
-  return { formaat: FORMAAT, versie: 1, settings: { spaarDag: 2, firstSaveMonth: curMonth(), hide: false, lastBackup: null }, categories: [], incomePosts: [], fixed: [], pots: [], tx: [], skips: {}, snapshots: {} };
+  return { formaat: FORMAAT, versie: 1, settings: { spaarDag: 2, firstSaveMonth: curMonth(), hide: false, lastBackup: null }, categories: [], incomePosts: [], fixed: [], pots: [], tx: [], skips: {}, snapshots: {}, bank: { rules: [], seen: {}, pending: null } };
 }
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.formaat === FORMAAT) return migrate(s); } catch (e) { }
@@ -225,6 +232,10 @@ function migrate(s) {
       else if (p.group === 'eigen' && !p.sub) p.sub = /kleine\s*spaar/i.test(p.name) ? 'klein' : 'spaar';
     }
     s.settings.mig5 = true;
+  }
+  if (!s.settings.mig11) { // v11: bankuittreksels (onthouden toewijzingen en ingelezen bewegingen)
+    s.bank = Object.assign({ rules: [], seen: {}, pending: null }, s.bank || {});
+    s.settings.mig11 = true;
   }
   return s;
 }
@@ -393,6 +404,7 @@ function importData(j, mode) {
     const mergeArr = (a, b) => { const ids = new Set(a.map(x => x.id)); for (const x of b) if (!ids.has(x.id)) a.push(x); };
     for (const k of ['categories', 'incomePosts', 'fixed', 'pots', 'tx']) mergeArr(S[k], inc[k]);
     for (const [m, l] of Object.entries(inc.skips || {})) S.skips[m] = [...new Set([...(S.skips[m] || []), ...l])];
+    if (inc.bank) { const b = bank(); mergeArr(b.rules, inc.bank.rules || []); Object.assign(b.seen, inc.bank.seen || {}); }
   } else S = inc;
   save(); runAutoSave();
 }
@@ -451,7 +463,7 @@ function render() {
   document.body.classList.toggle('hide', !!(S && S.settings.hide));
   const app = document.getElementById('app');
   if (!S) { app.innerHTML = viewWelcome(); document.getElementById('nav').innerHTML = ''; return; }
-  const v = { start: viewStart, inkomsten: viewInkomsten, kosten: viewKosten, sparen: viewSparen, overzicht: viewOverzicht, instellingen: viewSettings, historiek: viewHistoriek }[ui.tab] || viewStart;
+  const v = { start: viewStart, inkomsten: viewInkomsten, kosten: viewKosten, sparen: viewSparen, overzicht: viewOverzicht, instellingen: viewSettings, historiek: viewHistoriek, bank: viewBank }[ui.tab] || viewStart;
   app.innerHTML = v();
   renderNav();
 }
@@ -470,7 +482,7 @@ function monthNav(title) {
 function iconBox(color, key) { return `<div class="ico" style="background:${tint(color)}">${svg(key, 21, shade(color))}</div>`; }
 function txRow(t) {
   let color = '#5B4BDB', ic = 'tag', name = '', sub = '', sign = '', valStyle = '';
-  if (t.type === 'expense') { const c = cat(t.catId); color = c?.color || '#6C7A89'; ic = catIcon(c?.name); name = t.post || c?.name || 'Uitgave'; sub = (c?.name || '') ; sign = '− '; }
+  if (t.type === 'expense') { const c = cat(t.catId); color = c?.color || '#6C7A89'; ic = catIcon(c?.name); name = t.post || c?.name || 'Uitgave'; sub = (c?.name || '') + (t.amount < 0 ? ' · terugbetaling' : ''); sign = t.amount < 0 ? '+ ' : '− '; }
   else if (t.type === 'income') { ic = 'up'; name = t.post || 'Inkomst'; sub = 'Inkomsten'; sign = '+ '; valStyle = 'color:var(--vio2)'; }
   else { const p = pot(t.potId); color = potColor(p); ic = 'coin'; name = p?.name || 'Pot';
     sub = t.type === 'save' ? (t.auto ? 'Automatisch gespaard' : 'Extra gestort') : t.type === 'withdraw' ? 'Uit pot gehaald' : 'Stand aangepast';
@@ -520,6 +532,7 @@ function viewStart() {
   <div class="row-btns"><button class="ibtn" data-a="month" data-v="-1" aria-label="Vorige maand">${svg('left', 18)}</button><button class="ibtn" data-a="month" data-v="1" aria-label="Volgende maand">${svg('right', 18)}</button><button class="ibtn" data-a="tab" data-v="instellingen" aria-label="Instellingen en back-up">${svg('gear', 20)}</button></div></div>
   ${installBanner()}
   ${oud ? `<button class="banner" data-a="backup" style="border:0;text-align:left">${svg('down', 20)}<span>${lb ? 'Je laatste back-up is meer dan een maand oud.' : 'Je hebt nog geen back-up gemaakt.'} Tik om er nu een te maken.</span></button>` : ''}
+  ${S.bank && S.bank.pending ? `<button class="banner" data-a="tab" data-v="bank" style="border:0;text-align:left;background:#FFE3DF">${svg('receipt', 20)}<span>Bankuittreksel: ${S.bank.pending.items.filter(i => i.st === 'todo').length} bewegingen nog toe te wijzen. Tik om verder te gaan.</span></button>` : ''}
   <div class="hero" style="background:#5B4BDB">
   <div class="deco" style="width:150px;height:150px;background:rgba(255,255,255,.10);right:-40px;top:-50px"></div>
   <button class="eye" data-a="hide" aria-label="${S.settings.hide ? 'Bedragen tonen' : 'Bedragen verbergen'}">${svg(S.settings.hide ? 'eyeoff' : 'eye', 22)}</button>
@@ -762,6 +775,7 @@ function viewSettings() {
   <div class="card"><span class="h3">Back-up</span><span class="hint">Laatste back-up: ${lb ? dLabel(lb) + ' ' + lb.slice(0, 4) : 'nog nooit'}. Bewaar het bestand op een veilige plek (bv. Google Drive).</span>
   <button class="btn" data-a="backup">Back-up maken</button>
   <div class="grid2"><button class="btn2" data-a="import" data-v="ask">Back-up terugzetten</button><button class="btn2" data-a="csv">Exporteren (Excel)</button></div></div>
+  ${bankSettings()}
   <div class="card"><span class="h3">Categorieën en posten</span>
   ${S.categories.map(c => `<div style="display:flex;flex-direction:column;gap:6px;padding:6px 0;border-top:1px solid var(--lav)"><div class="line"><span><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</span><span class="row-btns"><button class="mini" data-a="catren" data-v="${c.id}">Hernoem</button><button class="mini red" data-a="catdel" data-v="${c.id}">Wis</button></span></div>
   <div class="chips" style="flex-wrap:wrap">${c.posts.map((p, i) => `<button class="chip" data-a="postdel" data-v="${c.id}" data-i="${i}">${esc(p)} ✕</button>`).join('')}<button class="chip on" data-a="postadd" data-v="${c.id}">+ post</button></div></div>`).join('')}
@@ -777,7 +791,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 10 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 11 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -810,7 +824,8 @@ function sheetAdd(kind) {
   <label class="fld">Bedrag<input id="f-amt" class="bigin" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
   ${fields}
   <div class="grid2"><label class="fld">Datum<input id="f-date" type="date" value="${defaultDate()}"></label><label class="fld">Notitie<input id="f-note" placeholder="optioneel"></label></div>
-  <button class="btn" data-a="addsave">Opslaan</button>`, { kind });
+  <button class="btn" data-a="addsave">Opslaan</button>
+  <button class="btn2" data-a="pdf" style="display:flex;align-items:center;justify-content:center;gap:8px">${svg('receipt', 18)} Bankuittreksel inlezen (PDF)</button>`, { kind });
   setTimeout(() => document.getElementById('f-amt')?.focus(), 80);
 }
 function doAdd() {
@@ -887,6 +902,365 @@ function sheetPot(id, preset, year) {
   ${hist.length ? `<span class="h3">Historiek</span><div class="list">${hist.map(txRow).join('')}</div>` : ''}`, { id, reason: 'Waardeschommeling', year: year || +curMonth().slice(0, 4) });
 }
 
+/* ================= Bankuittreksels: Crelan-PDF lezen ================= */
+/* pages: [[{s, x, y}]] – tekstblokjes per pagina, zoals pdf.js ze geeft */
+const IBAN_RE = /\b([A-Z]{2}\d{2} ?[A-Z0-9]{4}(?: ?\d{4}){1,6}(?: ?[A-Z0-9]{1,3})?)\b/;
+const CARD_RE = /bancontact|visa|maestro|mastercard|ecommerce|brandstof|geldopneming|payconiq|apple pay|google pay/i;
+function pdfLines(items) {
+  const rows = [];
+  for (const it of items) {
+    if (!it.s || !it.s.trim()) continue;
+    let r = rows.find(r => Math.abs(r.y - it.y) < 2.5);
+    if (!r) { r = { y: it.y, items: [] }; rows.push(r); }
+    r.items.push(it);
+  }
+  rows.sort((a, b) => b.y - a.y);
+  for (const r of rows) r.items.sort((a, b) => a.x - b.x);
+  return rows;
+}
+const normIban = s => String(s || '').replace(/\s+/g, '').toUpperCase();
+function crelanParse(pages) {
+  const out = []; let year = null, prevMonth = null, account = '', cur = null;
+  const all = pages.map(pdfLines);
+  // Rekeningnummer en startjaar
+  for (const rows of all) for (const r of rows) {
+    const t = r.items.map(i => i.s).join(' ');
+    if (!account) { const m = t.match(/\b(BE\d{2}(?: \d{4}){3})\b/); if (m && !/^(Van|Naar)\b/.test(t)) account = normIban(m[1]); }
+    if (year == null) { const m = t.match(/Vorig saldo op \d\d\/(\d\d)\/(\d{4})/); if (m) { year = +m[2]; prevMonth = +m[1]; } }
+  }
+  if (year == null) for (const rows of all) for (const r of rows) { const m = r.items.map(i => i.s).join(' ').match(/Uittreksels:\s*\d+\/(\d{4})/); if (m && year == null) year = +m[1]; }
+  if (year == null) year = new Date().getFullYear();
+  const finish = () => { if (cur) { out.push(cur); cur = null; } };
+  for (const rows of all) {
+    let xKind = null, xVal = null;
+    for (const r of rows) {
+      const its = r.items; const text = its.map(i => i.s).join(' ').replace(/\s+/g, ' ').trim();
+      if (xKind == null) {
+        const b = its.find(i => i.s.trim() === 'Beweging'), w = its.find(i => i.s.trim() === 'Waarde');
+        if (b && its.some(i => i.s.trim() === 'Datum')) { xKind = b.x - 4; xVal = w ? w.x - 4 : 430; }
+        continue;
+      }
+      const first = its[0], last = its[its.length - 1];
+      const amt = last.s.trim().match(/^([+-])\s*([\d.]+,\d{2})$/);
+      const isHead = first.x < xKind && /^\d+$/.test(first.s.trim()) && its[1] && /^\d\d\/\d\d$/.test(its[1].s.trim()) && amt;
+      if (isHead) {
+        finish();
+        const [dd, mm] = its[1].s.trim().split('/').map(Number);
+        if (prevMonth != null && mm < prevMonth && prevMonth - mm > 6) year++;
+        prevMonth = mm;
+        const kind = its.filter(i => i.x >= xKind && i.x < xVal).map(i => i.s.trim()).join(' ');
+        const value = (its.find(i => i.x >= xVal && i !== last) || {}).s;
+        cur = { nr: +first.s.trim(), date: `${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`, book: null, kind, value: value ? value.trim() : '', amount: (amt[1] === '-' ? -1 : 1) * parseFloat(amt[2].replace(/\./g, '').replace(',', '.')), lines: [] };
+        cur.book = cur.date;
+        continue;
+      }
+      if (!cur) continue;
+      if (first.x < xKind - 20 || /^(Tussensaldo|Nieuw saldo|Vorig saldo|De op deze rekening)/.test(text)) { finish(); continue; }
+      cur.lines.push(text);
+    }
+    finish();
+  }
+  return { account, items: out.map(t => crelanDetail(t, account)) };
+}
+function crelanDetail(t, account) {
+  const k = t.kind.toLowerCase(); const L = t.lines.filter(l => l.trim());
+  let name = '', iban = '', memo = [], creditor = '', contract = '';
+  if (/domicili/.test(k)) {
+    const f = {}; let key = null;
+    for (const l of L) {
+      const m = l.match(/^(Mededeling|Kenmerk opdrachtgever|ID Schuldeiser|Schuldeiser|Adres schuldeiser|Contractnr\.?)\s*:\s*(.*)$/);
+      if (m) { key = m[1]; f[key] = m[2].trim(); } else if (key) f[key] = (f[key] ? f[key] + ' ' : '') + l.trim();
+    }
+    name = f['Schuldeiser'] || 'Domiciliëring'; memo = [f['Mededeling'] || '']; creditor = normIban(f['ID Schuldeiser'] || ''); contract = (f['Contractnr.'] || f['Contractnr'] || '').trim();
+  } else if (CARD_RE.test(k)) {
+    name = L[0] || t.kind;
+    const d = L.join(' ').match(/\b[Oo]p (\d\d)\/(\d\d)\/(\d{4})/); if (d) t.date = `${d[3]}-${d[2]}-${d[1]}`;
+  } else {
+    const pi = L.findIndex(l => /^(Van|Naar)\s/.test(l));
+    if (pi >= 0) {
+      const pl = L[pi].replace(/^(Van|Naar)\s+/, ''); const m = pl.match(IBAN_RE);
+      if (m) { iban = normIban(m[1]); name = pl.replace(m[1], ' ').replace(/\s+/g, ' ').replace(/^[\s-]+|[\s-]+$/g, ''); } else name = pl;
+      L.forEach((l, i) => { if (i === pi || i === pi + 1 && !/^-?$/.test(l.trim()) && /\d/.test(l) && / - /.test(l)) return; if (/^-$/.test(l.trim())) return; memo.push(l); });
+    } else { name = t.kind; memo = L; }
+    if (!name) name = t.kind;
+  }
+  memo = memo.join(' ').replace(/\s+/g, ' ').trim();
+  let key;
+  if (creditor) key = 'D:' + creditor + (contract ? ':' + contract : '');
+  else if (iban) key = 'I:' + iban;
+  else if (CARD_RE.test(k)) key = 'M:' + name.split(',')[0].toUpperCase().replace(/[^A-ZÀ-Ý&+ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  else key = 'K:' + t.kind.toLowerCase().replace(/\s+/g, ' ') + (/krediet/i.test(t.kind) ? ':' + Math.abs(t.amount).toFixed(2) : '');
+  return { hash: `${account}|${t.book.slice(0, 4)}|${t.nr}|${t.amount}`, nr: t.nr, date: t.date, book: t.book, kind: t.kind, amount: Math.round(t.amount * 100) / 100, name: name.trim(), iban, memo, creditor, contract, key };
+}
+
+/* ================= Bankuittreksels: toewijzen ================= */
+const BSTOP = new Set(['lening', 'huis', 'bijdrage', 'rekening', 'schuldsaldo', 'factuur', 'onderhoud', 'kosten', 'overige', 'andere', 'inkomsten', 'betaling', 'maand']);
+const bank = () => (S.bank = S.bank || { rules: [], seen: {}, pending: null });
+const bMonth = it => it.date.slice(0, 7);
+const words = s => String(s || '').toLowerCase().split(/[^a-zà-ÿ0-9]+/).filter(w => w.length >= 4 && !BSTOP.has(w) && !/^\d+$/.test(w));
+const bText = it => (it.name + ' ' + it.memo).toLowerCase();
+function findRule(it) {
+  const rs = bank().rules.filter(r => r.key === it.key);
+  const t = bText(it);
+  return rs.find(r => r.memo && t.includes(r.memo)) || rs.find(r => !r.memo) || null;
+}
+function fixedGuess(it, used) {
+  if (it.amount >= 0) return null;
+  const a = -it.amount, m = bMonth(it), card = CARD_RE.test(it.kind), t = bText(it);
+  const open = S.fixed.filter(f => isDue(f, m) && !used.has(f.id + '|' + m));
+  const byName = open.filter(f => { const fa = amountFor(f, m); return words(f.name).some(w => t.includes(w)) && (fa == null || Math.abs(fa - a) <= fa * 0.25); });
+  if (byName.length === 1) return byName[0];
+  if (!/domicili|doorlopend|krediet/i.test(it.kind)) return null;
+  const byAmt = open.filter(f => amountFor(f, m) === a);
+  return byAmt[0] || null;
+}
+function incomeGuess(it) {
+  if (it.amount <= 0) return null;
+  const t = bText(it);
+  const byName = S.incomePosts.filter(p => { const w = words(p.name); return w.length && w.every(x => t.includes(x)); });
+  if (byName.length === 1) return byName[0];
+  const byAmt = S.incomePosts.filter(p => p.amount && p.amount === it.amount);
+  return byAmt.length === 1 ? byAmt[0] : null;
+}
+/* Overschrijving naar een gekoppelde spaarrekening: het vaste deel is al automatisch gespaard */
+function resolveSavings(r, it, regDone) {
+  const m = bMonth(it), amt = r2(-it.amount);
+  const ps = r.tgt.pots.map(pot).filter(Boolean), fs = r.tgt.fixed.map(fixedById).filter(f => f && isDue(f, m));
+  const exp = r2(ps.reduce((s, p) => s + (p.monthly > 0 && !(p.firstMonth && m < p.firstMonth) ? p.monthly : 0), 0) + fs.reduce((s, f) => s + (amountFor(f, m) || 0), 0));
+  const p0 = ps[0];
+  if (amt < 0) return p0 ? { st: 'guess', tgt: { k: 'withdraw', potId: p0.id }, why: 'Terug van spaarrekening' } : { st: 'guess', tgt: { k: 'ignore' } };
+  const k = r.id + '|' + m;
+  if (!regDone.has(k) && exp > 0 && (Math.abs(amt - exp) < 0.005 || (amt > exp && /doorlopend/i.test(it.kind)))) {
+    regDone.add(k);
+    const extra = r2(amt - exp);
+    return { st: extra > 0 ? 'guess' : 'rule', tgt: { k: 'savings', fixed: fs.map(f => f.id), exp, extra: extra > 0 && p0 ? { potId: p0.id, amount: extra } : null }, why: extra > 0 ? `${fmt(extra)} meer dan verwacht (${fmt(exp)})` : '' };
+  }
+  return p0 ? { st: 'guess', tgt: { k: 'deposit', potId: p0.id }, why: exp > 0 ? `Afwijkend bedrag (verwacht ${fmt(exp)}): extra storting?` : '' } : { st: 'guess', tgt: { k: 'ignore' } };
+}
+function classify() {
+  const pd = bank().pending; if (!pd) return;
+  const used = new Set(S.tx.filter(t => t.fixedId && t.bank).map(t => t.fixedId + '|' + t.month));
+  const linked = new Set(), regDone = new Set();
+  for (const it of pd.items) {
+    if (bank().seen[it.hash]) { it.st = 'dup'; it.tgt = null; it.why = 'Al eerder ingelezen'; continue; }
+    if (!it.man) { it.st = 'todo'; it.tgt = null; it.why = ''; it.link = null;
+      const r = findRule(it);
+      if (r) { if (r.tgt.k === 'savings') Object.assign(it, resolveSavings(r, it, regDone)); else { it.st = 'rule'; it.tgt = { ...r.tgt }; } }
+      else { const f = fixedGuess(it, used); if (f) { it.st = 'guess'; it.tgt = { k: 'fixed', fixedId: f.id }; }
+        else { const p = incomeGuess(it); if (p) { it.st = 'guess'; it.tgt = { k: 'income', incomeId: p.id, post: p.name }; }
+          else { const g = shopGuess(it); if (g) { it.st = 'guess'; it.tgt = g; } } } }
+    } else if (it.tgt && it.tgt.k === 'savings') { const r = bank().rules.find(x => x.id === it.ruleId); if (r) Object.assign(it, resolveSavings(r, it, regDone)); }
+    // Vaste kost al betaald deze maand?
+    if (it.tgt && it.tgt.k === 'fixed') {
+      const m = bMonth(it), k = it.tgt.fixedId + '|' + m;
+      const man = S.tx.find(t => t.fixedId === it.tgt.fixedId && t.month === m && !t.bank && !linked.has(t.id));
+      if (man) { it.st = 'have'; it.link = man.id; linked.add(man.id); it.why = 'Al afgevinkt: datum en bedrag worden bijgewerkt'; continue; }
+      if (used.has(k)) { const f = fixedById(it.tgt.fixedId); it.tgt = { k: 'expense', catId: f?.catId, post: f?.name || '' }; it.st = 'guess'; it.why = 'Vaste kost was deze maand al betaald'; }
+      else used.add(k);
+    }
+    if (it.tgt && it.tgt.k === 'savings') for (const fid of it.tgt.fixed) used.add(fid + '|' + bMonth(it));
+    // Al met de hand ingevoerd? (zelfde bedrag, hooguit 3 dagen verschil)
+    if (!it.tgt || ['expense', 'income'].includes(it.tgt.k)) {
+      const ty = it.amount < 0 ? 'expense' : 'income', a = Math.abs(it.amount), d0 = new Date(it.date).getTime();
+      const man = S.tx.find(t => t.type === ty && !t.bank && !t.fixedId && !linked.has(t.id) && Math.abs(t.amount - a) < 0.005 && Math.abs(new Date(t.date).getTime() - d0) <= 3 * 864e5);
+      if (man) { it.st = 'have'; it.link = man.id; linked.add(man.id); it.why = 'Al ingevoerd op ' + dLabel(man.date); }
+    }
+  }
+}
+function tgtLabel(it) {
+  const t = it.tgt; if (!t) return it.memo || it.kind;
+  if (it.st === 'have') return it.why;
+  if (t.k === 'expense') { const c = cat(t.catId); return [c?.name, t.post].filter(Boolean).join(' · ') || 'Uitgave'; }
+  if (t.k === 'income') return 'Inkomst · ' + (t.post || 'Andere inkomst');
+  if (t.k === 'fixed') return 'Vaste kost · ' + (fixedById(t.fixedId)?.name || '?');
+  if (t.k === 'savings') return 'Sparen (al automatisch geboekt)' + (t.fixed.length ? ' + ' + t.fixed.map(id => fixedById(id)?.name).join(', ') : '') + (t.extra ? ` + extra ${fmt(t.extra.amount)} naar ${pot(t.extra.potId)?.name}` : '');
+  if (t.k === 'deposit') return 'Extra storting · ' + (pot(t.potId)?.name || '?');
+  if (t.k === 'withdraw') return 'Uit pot · ' + (pot(t.potId)?.name || '?');
+  if (t.k === 'ignore') return 'Niet meetellen';
+  return '';
+}
+/* Gangbare winkels: voorstel op basis van je eigen posten en categorieën */
+const SHOPS = [
+  [/\b(aldi|lidl|colruyt|delhaize|carrefour|crf|jumbo|albert heijn|okay|spar|intermarch|proxy|cora|makro|bon'ap)\b/i, ['boodschap']],
+  [/bakker|brood|patisser|boulanger/i, ['brood', 'boodschap']],
+  [/\b(q8|dats|esso|total|shell|lukoil|texaco|octa|gabriels)\b|tankstation|brandstof/i, ['tank', 'vervoer']],
+  [/apothe|farma|pharma/i, ['apothe', 'dokter', 'gezond']],
+  [/huisarts|dokter|dermatolog|ziekenhuis|\baz\b|kine|chiropr/i, ['dokter', 'gezond']],
+  [/tandarts|dental/i, ['tandarts', 'gezond']],
+  [/bol\.com/i, ['bol.com', 'shopping']], [/\baction\b/i, ['action', 'shopping']],
+  [/mcdonald|pizza|frit|resto|deliveroo|takeaway|brasserie|bistro|gelato|amorino|burger|kebab|sushi/i, ['resto', 'vrije tijd']],
+  [/zalando|zeeman|\bjbc\b|torfs|\bhema\b|primark|vinted|shoe|fashion|c&a|h&m/i, ['kledij', 'vrije tijd']],
+  [/kapper|barber|haarza|kapsalon|coiff/i, ['kapper']], [/nagel|nail/i, ['nagel']],
+  [/decathlon|sportline|padel|tennis|fitness|zwembad|recreatiebad|sport/i, ['sport', 'vrije tijd']],
+  [/efteling|kinepolis|museum|\bzoo\b|safari|parc ast|studio 100|plopsa|bellewaerde|walibi|pairi/i, ['uitstap', 'vrije tijd']],
+  [/nmbs|sncb|ratp|parking|de lijn|sanef|autostrade|peage/i, ['vervoer']],
+  [/temu|amazon|amzn|aliexpress|coolblue|mediamarkt|hubo|gamma|brico|euro shop|jysk|ikea/i, ['overige', 'shopping']]
+];
+function shopGuess(it) {
+  if (it.amount >= 0) return null;
+  const t = it.name + ' ' + it.kind;
+  for (const [re, ws] of SHOPS) if (re.test(t)) {
+    for (const w of ws) for (const c of S.categories) { const p = c.posts.find(x => x.toLowerCase().includes(w)); if (p) return { k: 'expense', catId: c.id, post: p }; }
+    for (const w of ws) { const c = S.categories.find(x => x.name.toLowerCase().includes(w)); if (c) return { k: 'expense', catId: c.id, post: '' }; }
+  }
+  return null;
+}
+const BGROUPS = [['todo', 'Toe te wijzen'], ['guess', 'Voorstellen'], ['ok', 'Herkend'], ['known', 'Al gekend']];
+const bGroup = it => it.st === 'todo' ? 'todo' : it.st === 'guess' ? 'guess' : (it.st === 'dup' || it.st === 'have') ? 'known' : 'ok';
+
+async function readPdf(file) {
+  const pdfjs = await import('./pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) { const tc = await (await doc.getPage(p)).getTextContent(); pages.push(tc.items.map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5] }))); }
+  return pages;
+}
+function pdfImport() {
+  const inp = document.getElementById('pdffile'); inp.value = '';
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    closeSheet(); toast('Uittreksel wordt gelezen…');
+    try {
+      const pages = await readPdf(f);
+      if (!pages.some(p => p.length)) { alert('Deze PDF bevat geen leesbare tekst (bv. een scan of foto). Download het uittreksel als PDF uit je bankapp of homebanking.'); return; }
+      const r = crelanParse(pages);
+      if (!r.items.length) { alert('In deze PDF zijn geen bewegingen gevonden. Op dit moment kan de app alleen uittreksels van Crelan lezen.'); return; }
+      const b = bank(); const old = b.pending ? b.pending.items.filter(i => !b.seen[i.hash]) : [];
+      const have = new Set(old.map(i => i.hash));
+      const items = [...old, ...r.items.filter(i => !have.has(i.hash))].sort((a, c) => a.date < c.date ? -1 : a.date > c.date ? 1 : a.nr - c.nr);
+      b.pending = { account: r.account, items };
+      classify();
+      const dups = b.pending.items.filter(i => i.st === 'dup').length;
+      b.pending.items = b.pending.items.filter(i => i.st !== 'dup');
+      if (!b.pending.items.length) { b.pending = null; save(); render(); alert('Alle bewegingen van dit uittreksel waren al eerder ingelezen. Er is niets nieuws.'); return; }
+      save(); ui.tab = 'bank'; ui.bFilter = null; window.scrollTo(0, 0); render();
+      toast(`${r.items.length} bewegingen gelezen` + (dups ? ` · ${dups} al eerder ingelezen` : ''));
+    } catch (e) { alert('Dit bestand kan niet gelezen worden: ' + (e && e.message || e)); }
+  };
+  inp.click();
+}
+function viewBank() {
+  const pd = bank().pending;
+  if (!pd) { ui.tab = 'start'; return viewStart(); }
+  const cnt = {}; for (const it of pd.items) { const g = bGroup(it); cnt[g] = (cnt[g] || 0) + 1; }
+  const fl = ui.bFilter || BGROUPS.find(([g]) => cnt[g])?.[0] || 'todo';
+  const freq = {}; for (const it of pd.items) if (it.st === 'todo') freq[it.key] = (freq[it.key] || 0) + 1;
+  const list = pd.items.map((it, i) => [it, i]).filter(([it]) => bGroup(it) === fl);
+  if (fl === 'todo') list.sort((a, c) => (freq[c[0].key] - freq[a[0].key]) || (a[0].key < c[0].key ? -1 : a[0].key > c[0].key ? 1 : 0) || (a[0].date < c[0].date ? -1 : 1));
+  const nBook = pd.items.filter(it => it.st !== 'todo' && it.st !== 'dup').length;
+  const d0 = pd.items[0]?.date, d1 = pd.items[pd.items.length - 1]?.date;
+  const row = ([it, i]) => { const neg = it.amount < 0; const g = bGroup(it);
+    return `<button class="item" data-a="bitem" data-v="${i}">${iconBox(g === 'todo' ? '#FF6B5A' : g === 'guess' ? '#F5B82E' : g === 'known' ? '#6C7A89' : '#5B4BDB', g === 'todo' ? 'tag' : g === 'guess' ? 'pen' : g === 'known' ? 'list' : 'check')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(it.name)}${it.st === 'todo' && freq[it.key] > 1 ? ` <span class="ds">(${freq[it.key]}×)</span>` : ''}</span><span class="ds">${dLabel(it.date)} · ${esc(tgtLabel(it))}${it.why && it.st !== 'have' ? ' · <b>' + esc(it.why) + '</b>' : ''}</span></div><span class="val" style="${neg ? '' : 'color:var(--vio2)'}">${A(it.amount, neg ? '− ' : '+ ')}</span></button>`; };
+  return `<div class="wrap">
+  <div class="head"><button class="ibtn" data-a="tab" data-v="start" aria-label="Terug">${svg('left', 20)}</button><div class="t" style="align-items:center"><span class="sub">Bankuittreksel</span><span class="h1" style="font-size:22px">${d0 ? dLabel(d0) + ' – ' + dLabel(d1) + ' ' + d1.slice(0, 4) : ''}</span></div><span style="width:44px"></span></div>
+  <div class="card"><span class="hint">${pd.items.length} bewegingen. Tik op een beweging om ze toe te wijzen of aan te passen. Wat je toewijst, onthoudt de app voor de volgende keer.</span>
+  ${cnt.todo ? `<span class="hint"><b>${cnt.todo} nog toe te wijzen.</b> Die blijven bewaard tot je ze toewijst, ook na het boeken.</span>` : ''}</div>
+  <div class="chips">${BGROUPS.map(([g, l]) => `<button class="chip ${fl === g ? 'on' : ''}" data-a="bfilter" data-v="${g}">${l} (${cnt[g] || 0})</button>`).join('')}</div>
+  <div class="list">${list.length ? list.map(row).join('') : '<div class="empty">Niets in deze lijst.</div>'}</div>
+  <button class="btn" data-a="bbook" ${nBook ? '' : 'disabled style="opacity:.5"'}>Boeken (${nBook})</button>
+  <button class="btn2 red" data-a="bcancel">Uittreksel annuleren</button></div>`;
+}
+function sheetBankItem(i) {
+  const it = bank().pending.items[i]; if (!it) return;
+  const t = it.tgt || {}; const neg = it.amount < 0;
+  const kind = sheetState && sheetState.i === i && sheetState.kind ? sheetState.kind : (t.k === 'savings' || t.k === 'deposit' || t.k === 'withdraw' ? 'savings' : t.k || (neg ? 'expense' : 'income'));
+  const r = findRule(it); const rs = r && r.tgt.k === 'savings' ? r.tgt : null;
+  const seg = [['expense', 'Uitgave'], ['income', 'Inkomst'], ['fixed', 'Vaste kost'], ['savings', 'Sparen'], ['ignore', 'Negeren']].map(([k, l]) => `<button class="${kind === k ? 'on' : ''}" data-a="bkind" data-v="${k}">${l}</button>`).join('');
+  let f = '';
+  if (kind === 'expense') {
+    const c0 = cat(t.catId) || S.categories[0];
+    f = `<label class="fld">Categorie<select id="f-cat" data-ch="catsel">${S.categories.map(c => `<option value="${c.id}" ${c === c0 ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="fld">Post<select id="f-post">${(c0?.posts || []).map(p => `<option ${p === t.post ? 'selected' : ''}>${esc(p)}</option>`).join('')}<option value="">(geen)</option></select></label>
+    ${neg ? '' : '<span class="hint">Een bedrag dat binnenkomt op een uitgavenpost telt als terugbetaling: het vermindert de uitgaven.</span>'}`;
+  } else if (kind === 'income') {
+    f = `<label class="fld">Post<select id="f-inc">${S.incomePosts.map(p => `<option value="${p.id}" ${p.id === t.incomeId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="" ${t.k === 'income' && !t.incomeId ? 'selected' : ''}>Andere inkomst</option></select></label>`;
+  } else if (kind === 'fixed') {
+    const m = bMonth(it);
+    f = `<label class="fld">Vaste kost<select id="f-fix">${S.fixed.filter(x => !x.end || x.end >= m).map(x => `<option value="${x.id}" ${x.id === t.fixedId ? 'selected' : ''}>${esc(x.name)}${amountFor(x, m) != null ? ' (' + fmt(amountFor(x, m)) + ')' : ''}</option>`).join('')}</select></label>
+    <span class="hint">De vaste kost wordt afgevinkt voor ${mLabel(m)}, met het bedrag van het uittreksel.</span>`;
+  } else if (kind === 'savings') {
+    const sel = rs || { pots: t.potId ? [t.potId] : [], fixed: [] };
+    f = `<span class="hint">Duid aan wat er via deze rekening gespaard of betaald wordt. Het vaste maandbedrag van de potten is al automatisch geboekt op de ${S.settings.spaarDag}e en wordt <b>niet dubbel</b> geteld. Een bedrag bovenop het verwachte bedrag wordt een extra storting in de eerste aangeduide pot.</span>
+    <div class="fld">Spaarpotten<div class="chips" style="flex-wrap:wrap">${S.pots.map(p => `<button class="chip ${sel.pots.includes(p.id) ? 'on' : ''}" data-a="btog" data-v="${p.id}" data-g="pots">${esc(p.name)}${p.monthly > 0 ? ' · ' + fmt(p.monthly) : ''}</button>`).join('')}</div></div>
+    <div class="fld">Vaste kosten via deze rekening (optioneel)<div class="chips" style="flex-wrap:wrap">${S.fixed.filter(x => !x.end).map(x => `<button class="chip ${sel.fixed.includes(x.id) ? 'on' : ''}" data-a="btog" data-v="${x.id}" data-g="fixed">${esc(x.name)}</button>`).join('')}</div></div>`;
+  } else {
+    f = `<span class="hint">Deze beweging telt niet mee als inkomst, uitgave of spaarbedrag. Handig voor overschrijvingen tussen je eigen rekeningen.</span>`;
+  }
+  const memoW = it.memo && it.memo.length <= 40 ? it.memo.toLowerCase().trim() : '';
+  const rem = sheetState && sheetState.i === i && sheetState.rem ? sheetState.rem : (kind === 'savings' ? 'all' : (r && r.memo ? 'memo' : 'all'));
+  openSheet(`<div class="line"><span class="h2" style="overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</span><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="close" aria-label="Sluiten">${svg('x', 20)}</button></div>
+  <div class="card" style="background:var(--bg);gap:4px"><div class="line"><span>${dLabel(it.date)} ${it.date.slice(0, 4)}</span><span class="val" style="font-size:20px">${A(it.amount, neg ? '− ' : '+ ')}</span></div>
+  <span class="ds">${esc(it.kind)}${it.iban ? ' · ' + esc(it.iban) : ''}</span>${it.memo ? `<span class="ds">Mededeling: ${esc(it.memo)}</span>` : ''}${it.why ? `<span class="ds"><b>${esc(it.why)}</b></span>` : ''}</div>
+  <div class="seg" style="grid-template-columns:repeat(5,1fr)">${seg}</div>
+  ${f}
+  ${kind === 'savings' ? `<span class="hint">De app onthoudt <b>${esc(it.name)}</b> als spaarrekening. Je kunt dat wissen in ⚙️ Instellingen.</span>` : `<div class="fld">Onthouden<div class="seg" style="grid-template-columns:${memoW ? '1fr 1fr 1fr' : '1fr 1fr'}"><button class="${rem === 'all' ? 'on' : ''}" data-a="brem" data-v="all">Altijd</button>${memoW ? `<button class="${rem === 'memo' ? 'on' : ''}" data-a="brem" data-v="memo">Met deze mededeling</button>` : ''}<button class="${rem === 'once' ? 'on' : ''}" data-a="brem" data-v="once">Alleen nu</button></div></div>
+  <span class="hint" id="b-remhint">${remHint(it, rem)}</span>`}
+  <button class="btn" data-a="bsave">Toewijzen</button>
+  ${it.st !== 'todo' && it.st !== 'dup' ? '<button class="btn2" data-a="bunset">Terug naar „Toe te wijzen”</button>' : ''}`,
+    { i, kind, rem, pots: (kind === 'savings' ? (rs ? rs.pots : (t.potId ? [t.potId] : [])) : []).slice(), fixed: (rs ? rs.fixed : []).slice() });
+}
+function remHint(it, rem) {
+  return rem === 'all' ? `Elke beweging ${it.amount < 0 ? 'naar' : 'van'} <b>${esc(it.name)}</b> wordt voortaan zo toegewezen.` : rem === 'memo' ? `Alleen bewegingen met <b>${esc(it.name)}</b> waarvan de mededeling „${esc(it.memo)}” bevat.` : 'Alleen deze beweging. De app onthoudt niets.';
+}
+function bankSaveItem() {
+  const st = sheetState, it = bank().pending.items[st.i]; let tgt;
+  if (st.kind === 'expense') { if (!S.categories.length) { toast('Maak eerst een categorie aan'); return; } tgt = { k: 'expense', catId: val('f-cat'), post: val('f-post') || '' }; }
+  else if (st.kind === 'income') { const p = incomeById(val('f-inc')); tgt = { k: 'income', incomeId: p?.id || null, post: p?.name || 'Andere inkomst' }; }
+  else if (st.kind === 'fixed') { const id = val('f-fix'); if (!id) { toast('Kies een vaste kost'); return; } tgt = { k: 'fixed', fixedId: id }; }
+  else if (st.kind === 'savings') { if (!st.pots.length && !st.fixed.length) { toast('Duid minstens één pot of vaste kost aan'); return; } tgt = { k: 'savings', pots: st.pots, fixed: st.fixed }; }
+  else tgt = { k: 'ignore' };
+  const b = bank(); const memoW = it.memo ? it.memo.toLowerCase().trim() : '';
+  if (st.kind === 'savings' || st.rem !== 'once') {
+    const memo = st.kind !== 'savings' && st.rem === 'memo' ? memoW : '';
+    b.rules = b.rules.filter(r => !(r.key === it.key && r.memo === memo));
+    const rule = { id: uid(), key: it.key, memo, label: it.name, tgt };
+    b.rules.push(rule); it.man = false;
+  } else { it.man = true; it.st = 'man'; it.tgt = tgt; it.why = ''; }
+  classify(); save(); closeSheet(); render();
+  const left = b.pending.items.filter(x => x.st === 'todo').length; toast(left ? `Toegewezen · nog ${left} toe te wijzen` : 'Alles is toegewezen');
+}
+function bankBook() {
+  const b = bank(), pd = b.pending; if (!pd) return;
+  let n = 0;
+  const push = t => { S.tx.push(Object.assign({ id: uid(), note: '' }, t)); };
+  for (const it of pd.items) {
+    if (it.st === 'todo') continue;
+    if (it.st === 'dup') continue;
+    const m = bMonth(it), a = r2(-it.amount), base = { date: it.date, bank: it.hash, note: it.name };
+    const t = it.tgt;
+    if (it.st === 'have') { const x = S.tx.find(y => y.id === it.link); if (x) { x.bank = it.hash; if (x.fixedId) { x.date = it.date; x.amount = Math.abs(it.amount); } } }
+    else if (t.k === 'expense') push({ ...base, type: 'expense', catId: t.catId, post: t.post, amount: a });
+    else if (t.k === 'income') push({ ...base, type: 'income', incomeId: t.incomeId || undefined, post: t.post, month: t.incomeId ? m : undefined, amount: r2(it.amount) });
+    else if (t.k === 'fixed') { const f = fixedById(t.fixedId); if (f) push({ ...base, type: 'expense', fixedId: f.id, catId: f.catId, post: f.name, month: m, amount: a }); }
+    else if (t.k === 'savings') {
+      for (const fid of t.fixed) { const f = fixedById(fid); if (f && !S.tx.some(x => x.fixedId === fid && x.month === m)) push({ ...base, type: 'expense', fixedId: f.id, catId: f.catId, post: f.name, month: m, amount: amountFor(f, m) || 0, bank: it.hash + '|' + fid }); }
+      if (t.extra) push({ ...base, type: 'save', potId: t.extra.potId, amount: t.extra.amount, note: 'Extra (uittreksel)' });
+    }
+    else if (t.k === 'deposit') push({ ...base, type: 'save', potId: t.potId, amount: a });
+    else if (t.k === 'withdraw') push({ ...base, type: 'withdraw', potId: t.potId, amount: r2(it.amount) });
+    b.seen[it.hash] = 1; n++;
+  }
+  pd.items = pd.items.filter(it => it.st === 'todo');
+  if (!pd.items.length) b.pending = null;
+  save(); toast(`${n} bewegingen geboekt`);
+  ui.tab = b.pending ? 'bank' : 'kosten'; if (!b.pending) ui.kTab = 'andere'; ui.bFilter = null; window.scrollTo(0, 0); render();
+}
+function ruleLabel(r) {
+  if (r.tgt.k !== 'savings') return tgtLabel({ tgt: r.tgt, st: 'rule' });
+  return 'Spaarrekening: ' + [...r.tgt.pots.map(id => pot(id)?.name), ...r.tgt.fixed.map(id => fixedById(id)?.name)].filter(Boolean).join(', ');
+}
+function bankSettings() {
+  const b = bank(); const rs = b.rules.slice().sort((a, c) => a.label.localeCompare(c.label));
+  return `<div class="card"><span class="h3">Bankuittreksels</span>
+  <span class="hint">Lees een uittreksel van Crelan in als PDF. Het bestand wordt alleen op dit toestel gelezen en nergens naartoe gestuurd.</span>
+  ${b.pending ? `<button class="btn" data-a="tab" data-v="bank">Verder met het uittreksel (${b.pending.items.filter(i => i.st === 'todo').length} toe te wijzen)</button>` : ''}
+  <button class="${b.pending ? 'btn2' : 'btn'}" data-a="pdf">Uittreksel inlezen (PDF)</button>
+  ${rs.length ? `<span class="h3" style="font-size:15px">Onthouden toewijzingen (${rs.length})</span>
+  ${rs.map(r => `<div class="line" style="align-items:flex-start"><span style="min-width:0">${esc(r.label)}${r.memo ? `<span class="ds"> · mededeling „${esc(r.memo)}”</span>` : ''}<br><span class="ds">${esc(ruleLabel(r))}</span></span><button class="mini red" data-a="ruledel" data-v="${r.id}">Wis</button></div>`).join('')}` : ''}
+  ${Object.keys(b.seen).length ? `<button class="btn2" data-a="seenclear">Ingelezen bewegingen vergeten (${Object.keys(b.seen).length})</button><span class="hint">De app onthoudt welke bewegingen al geboekt zijn, zodat ze niet dubbel geteld worden als je een uittreksel opnieuw inleest.</span>` : ''}</div>`;
+}
+
 /* ================= Acties ================= */
 function fileImport(mode) {
   const inp = document.getElementById('file'); inp.value = '';
@@ -905,6 +1279,18 @@ function fileImport(mode) {
 }
 const actions = {
   close: closeSheet,
+  pdf: pdfImport,
+  bfilter: v => { ui.bFilter = v; render(); },
+  bitem: v => sheetBankItem(+v),
+  bkind: v => { sheetState.kind = v; sheetBankItem(sheetState.i); },
+  brem: (v, el) => { sheetState.rem = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); const h = document.getElementById('b-remhint'); if (h) h.innerHTML = remHint(bank().pending.items[sheetState.i], v); },
+  btog: (v, el) => { const l = sheetState[el.dataset.g]; const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); el.classList.toggle('on', i < 0); },
+  bsave: bankSaveItem,
+  bunset: () => { const it = bank().pending.items[sheetState.i]; Object.assign(it, { man: true, st: 'todo', tgt: null, why: '' }); classify(); save(); closeSheet(); render(); },
+  bbook: bankBook,
+  bcancel: () => { if (!confirm('Dit uittreksel annuleren? Wat nog niet geboekt is, wordt niet bewaard. Onthouden toewijzingen blijven staan.')) return; bank().pending = null; save(); ui.tab = 'start'; render(); },
+  ruledel: v => { const r = bank().rules.find(x => x.id === v); if (!r || !confirm(`Toewijzing voor "${r.label}" vergeten?`)) return; bank().rules = bank().rules.filter(x => x !== r); classify(); save(); render(); },
+  seenclear: () => { if (!confirm('De lijst van ingelezen bewegingen wissen? Lees je daarna een oud uittreksel opnieuw in, dan kunnen bewegingen dubbel geboekt worden.')) return; bank().seen = {}; save(); render(); },
   htab: v => { ui.hTab = v; render(); },
   hyear: v => { ui.hYear += +v; render(); },
   snap: v => sheetSnap(v),
@@ -923,7 +1309,7 @@ const actions = {
   addsave: doAdd,
   quick: (v, el) => { const s = document.getElementById('f-cat'); s.value = el.dataset.c; onChange({ dataset: { ch: 'catsel' }, value: el.dataset.c }); document.getElementById('f-post').value = el.dataset.p; document.querySelectorAll('.chip[data-a=quick]').forEach(c => c.classList.toggle('on', c === el)); },
   tx: v => sheetTx(v),
-  txsave: v => { const t = S.tx.find(x => x.id === v); const a = r2(parseAmt(val('e-amt'))); if (!(a > 0)) { toast('Ongeldig bedrag'); return; } t.amount = a; t.date = val('e-date') || t.date; t.note = val('e-note') || ''; if (t.month && !t.auto && !t.fixedId) t.month = t.date.slice(0, 7); save(); closeSheet(); render(); },
+  txsave: v => { const t = S.tx.find(x => x.id === v); const a = r2(parseAmt(val('e-amt'))); if (!(a > 0)) { toast('Ongeldig bedrag'); return; } t.amount = t.amount < 0 ? -a : a; t.date = val('e-date') || t.date; t.note = val('e-note') || ''; if (t.month && !t.auto && !t.fixedId) t.month = t.date.slice(0, 7); save(); closeSheet(); render(); },
   txdel: v => { const t = S.tx.find(x => x.id === v); if (!t || !confirm('Deze beweging verwijderen?')) return; if (t.auto) { (S.skips[t.month] = S.skips[t.month] || []).push(t.potId); } S.tx = S.tx.filter(x => x.id !== v); save(); closeSheet(); render(); },
   fcheck: v => {
     const f = fixedById(v), m = ui.month; const t = S.tx.find(x => x.fixedId === v && x.month === m);

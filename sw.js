@@ -1,7 +1,9 @@
 // Budgetplanner – service worker: maakt de app offline beschikbaar.
 // Verhoog VERSIE bij elke nieuwe versie van de app.
-const VERSIE = 'budgetplanner-v10';
-const BESTANDEN = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
+// De app haalt niets van buiten het eigen webadres: ook de lettertypes staan in de app-bestanden.
+const VERSIE = 'budgetplanner-v11';
+const BESTANDEN = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
+  './pdf.min.mjs', './pdf.worker.min.mjs', './fredoka.woff2', './nunito.woff2'];
 
 self.addEventListener('install', e => {
   // Elk bestand apart bewaren: één ontbrekend bestand mag de installatie niet blokkeren
@@ -9,25 +11,16 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
+  // Oude versies en de vroegere cache met Google-lettertypes opruimen
   e.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSIE && k !== 'budgetplanner-fonts').map(k => caches.delete(k))))
+    caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSIE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET') return;
-  // Lettertypes: eerst uit cache, anders ophalen en bewaren
-  if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com')) {
-    e.respondWith(caches.open('budgetplanner-fonts').then(async c => {
-      const hit = await c.match(e.request);
-      if (hit) return hit;
-      try { const r = await fetch(e.request); c.put(e.request, r.clone()); return r; } catch (err) { return new Response('', { status: 504 }); }
-    }));
-    return;
-  }
-  if (url.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   // App-bestanden: netwerk eerst (voor updates), anders uit cache (offline)
   e.respondWith(
     fetch(e.request).then(r => {
