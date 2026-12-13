@@ -532,7 +532,8 @@ function viewWelcome() {
 function viewStart() {
   const m = ui.month, t = monthTotals(m), fp = fixedProgress(m);
   const h = new Date().getHours(); const groet = h < 12 ? 'Goeiemorgen!' : h < 18 ? 'Goeiemiddag!' : 'Goeienavond!';
-  const recent = S.tx.slice().sort((a, b) => (b.date + b.id) > (a.date + a.id) ? 1 : -1).slice(0, 6);
+  const allTx = S.tx.slice().sort((a, b) => (b.date + b.id) > (a.date + a.id) ? 1 : -1);
+  const recentN = ui.recentN || 6, recent = allTx.slice(0, recentN), more = allTx.length - recent.length;
   const lb = S.settings.lastBackup; const oud = !lb || mDiff(lb.slice(0, 7), curMonth()) >= 1 && (Date.now() - new Date(lb).getTime()) > 30 * 864e5;
   const pct = fp.due ? Math.min(100, Math.round(fp.paid / fp.due * 100)) : 0;
   return `<div class="deco" style="width:220px;height:220px;background:#FFE3DF;top:-90px;right:-70px"></div>
@@ -552,11 +553,13 @@ function viewStart() {
   <div class="line"><span class="h3">Vaste kosten</span><span style="color:var(--vio);font-weight:800;font-size:13px">${fp.nPaid} van ${fp.n} betaald ›</span></div>
   <div class="bar"><div style="width:${pct}%"></div></div>
   <span class="hint">${A(fp.paid)} van ${A(fp.due)} · nog ${A(Math.max(0, fp.due - fp.paid))} af te vinken in ${mName(m)}</span>
-  ${fp.sp.n ? `<div class="line" style="margin-top:4px"><span class="h3" style="font-size:15px">Spaaropdrachten</span><span style="color:#C93A80;font-weight:800;font-size:13px">${fp.sp.nPaid} van ${fp.sp.n} gespaard</span></div>
+  </button>${fp.sp.n ? `<button class="card" data-a="tab" data-v="sparen" style="border:0;text-align:left"><div class="line"><span class="h3">Spaaropdrachten</span><span style="color:#C93A80;font-weight:800;font-size:13px">${fp.sp.nPaid} van ${fp.sp.n} gespaard ›</span></div>
   <div class="bar" style="background:${tint('#C93A80', .18)}"><div style="width:${fp.sp.due ? Math.min(100, Math.round(fp.sp.paid / fp.sp.due * 100)) : 0}%;background:#C93A80"></div></div>
-  <span class="hint">${A(fp.sp.paid)} van ${A(fp.sp.due)} · automatisch op de ${S.settings.spaarDag}e</span>` : ''}</button>
+  <span class="hint">${A(fp.sp.paid)} van ${A(fp.sp.due)} · automatisch op de ${S.settings.spaarDag}e</span></button>` : ''}
   <div class="line"><span class="h2">Laatste bewegingen</span></div>
   <div class="list">${recent.length ? recent.map(txRow).join('') : '<div class="empty">Nog niets ingevoerd. Tik op de + om te beginnen.</div>'}</div>
+  ${more > 0 ? `<button class="btn2" data-a="more">Meer laden (nog ${more})</button>` : ''}
+  ${recentN > 6 ? `<button class="btn2" data-a="less" style="background:none;box-shadow:none">Minder tonen</button>` : ''}
   </div>`;
 }
 
@@ -615,7 +618,7 @@ function viewKosten() {
     const fp = fixedProgress(m); const pct = fp.due ? Math.min(100, Math.round(fp.paid / fp.due * 100)) : 0;
     body += `<div class="hero" style="background:#5B4BDB;padding:16px 18px;gap:10px;border-radius:24px"><div class="line" style="font-weight:700"><span class="f" style="font-size:24px">${A(fp.paid)}</span><span style="font-size:13px">van ${A(fp.due)}</span></div>
     <div class="bar" style="background:rgba(255,255,255,.25)"><div style="width:${pct}%;background:#fff"></div></div><span style="font-size:13px;font-weight:700">Vaste kosten: ${fp.nPaid} van ${fp.n} betaald · nog ${A(Math.max(0, fp.due - fp.paid))}</span>
-    ${fp.sp.n ? `<div style="border-top:1px solid rgba(255,255,255,.3);padding-top:8px;display:flex;justify-content:space-between;font-size:13px;font-weight:700"><span>Spaaropdrachten: ${fp.sp.nPaid} van ${fp.sp.n} gespaard</span><span>${A(fp.sp.paid)} van ${A(fp.sp.due)}</span></div>` : ''}</div>`;
+</div>`;
     const groups = [];
     for (const c of S.categories) {
       const fs = S.fixed.filter(f => f.catId === c.id && isDue(f, m));
@@ -627,7 +630,7 @@ function viewKosten() {
       }).join('');
       groups.push(`<div class="list"><div class="ghead"><span><i class="dot" style="background:${c.color}"></i>${esc(c.name)}</span><span class="ds">${A(sum)}</span></div>${rows}</div>`);
     }
-    const sp = S.pots.filter(p => p.monthly > 0 && !(p.firstMonth && m < p.firstMonth));
+    const sp = [];
     if (sp.length) {
       let sum = 0;
       const rows = sp.map(p => {
@@ -676,6 +679,7 @@ function viewSparen() {
   <div class="head"><div class="t"><span class="sub">Stand op ${dLabel(todayStr())}</span><span class="h1">Sparen</span></div><button class="pill" data-a="potnew">${svg('plus', 16)}Nieuwe pot</button></div>
   <div class="tiles">${tiles}</div>
   <div class="grid2"><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="deposit">${svg('plus', 18, '#C93A80', 2.6)}Extra storten</button><button class="pill" style="justify-content:center;height:48px;border-radius:16px" data-a="add" data-v="withdraw">${svg('minus', 18, '#C93A80', 2.6)}Uit pot halen</button></div>
+  ${spaarOrders(curMonth())}
   <div class="line"><span class="h2">Overzicht</span><button class="mini" data-a="tab" data-v="historiek">Historiek ›</button></div>
   ${groups}
   </div>`;
@@ -771,6 +775,21 @@ function donut(parts, total) {
   const arcs = parts.map(p => { const len = total ? p.v / total * C : 0; const s = `<circle cx="70" cy="70" r="52" fill="none" stroke="${p.c}" stroke-width="22" stroke-dasharray="${Math.max(0, len - 1.5).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}"/>`; off += len; return s; }).join('');
   return `<div style="position:relative;width:140px;height:140px;flex:none"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Ringdiagram per categorie" style="transform:rotate(-90deg)"><circle cx="70" cy="70" r="52" fill="none" stroke="#ECEAFF" stroke-width="22"/>${arcs}</svg>
   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font-size:11px;font-weight:700;color:var(--muted)">Uitgaven</span><span class="f" style="font-size:16px"><span class="amt">${fmt0(total)}</span></span></div></div>`;
+}
+/* v18: spaaropdrachten van een maand (afvinken), apart van de vaste kosten */
+function spaarOrders(m) {
+  const sp = S.pots.filter(p => p.monthly > 0 && !(p.firstMonth && m < p.firstMonth));
+  if (!sp.length) return '';
+  const rows = sp.map(p => {
+    const t = S.tx.find(x => x.type === 'save' && x.auto && x.potId === p.id && x.month === m); const skipped = (S.skips[m] || []).includes(p.id);
+    return `<div class="item ${t ? 'done' : ''}" style="padding-right:14px"><button class="chk ${t ? 'on' : ''}" data-a="scheck" data-v="${p.id}" aria-label="${t ? 'Gespaard' : 'Afvinken'}">${t ? svg('check', 16, '#fff', 3) : ''}</button><div class="grow"><span class="nm">${esc(p.name)}</span><span class="ds" style="${t ? 'color:#8E1F57;font-weight:800' : ''}">${t ? 'Automatisch op ' + (+t.date.slice(8)) + '/' + (+m.slice(5)) + ' ✓' : skipped ? 'Overgeslagen deze maand' : 'Automatisch op de ' + S.settings.spaarDag + 'e'}</span></div><span class="val">${A(t ? t.amount : p.monthly)}</span></div>`;
+  }).join('');
+  const sp2 = fixedProgress(m).sp, pct = sp2.due ? Math.min(100, Math.round(sp2.paid / sp2.due * 100)) : 0;
+  return `<div class="card" style="gap:10px"><div class="line"><span class="h3">Spaaropdrachten in ${mName(m)}</span><span style="color:#C93A80;font-weight:800;font-size:13px">${sp2.nPaid} van ${sp2.n} gespaard</span></div>
+  <div class="bar" style="background:${tint('#C93A80', .18)}"><div style="width:${pct}%;background:#C93A80"></div></div>
+  <span class="hint">${A(sp2.paid)} van ${A(sp2.due)} · automatisch op de ${S.settings.spaarDag}e van de maand</span>
+  ${sp2.nPaid < sp2.n || ui.spOpen ? `<div class="list">${rows}</div>` : ''}
+  ${sp2.nPaid === sp2.n ? `<button class="mini" data-a="sptoggle" style="align-self:flex-start">${ui.spOpen ? 'Verberg details' : 'Toon details'}</button>` : ''}</div>`;
 }
 /* v16: detail van een categorie (posten) en van een post (alle verrichtingen) */
 const NOPOST = '(zonder post)';
@@ -917,7 +936,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 16 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 18 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -1459,6 +1478,9 @@ const actions = {
   brem: (v, el) => { sheetState.rem = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); const c = document.getElementById('b-cond'); if (c) c.style.display = v === 'cond' ? '' : 'none'; bCondUpdate(); if (v === 'cond') { const k = document.getElementById('f-kw'); if (k && !k.value) k.focus(); } },
   bcondin: bCondUpdate,
   pct: v => { S.settings.pct = v === '1'; save(); render(); },
+  sptoggle: () => { ui.spOpen = !ui.spOpen; render(); },
+  more: () => { ui.recentN = (ui.recentN || 6) + 20; render(); },
+  less: () => { ui.recentN = 6; render(); const l = document.querySelector('.list'); if (l) l.scrollIntoView({ block: 'center' }); },
   gofix: () => { ui.tab = 'kosten'; ui.kTab = 'vast'; window.scrollTo(0, 0); render(); },
   bkwsug: (v, el) => { const k = document.getElementById('f-kw'); if (k) k.value = v; el.parentElement.remove(); bCondUpdate(); },
   btog: (v, el) => { const l = sheetState[el.dataset.g]; const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); el.classList.toggle('on', i < 0); },
