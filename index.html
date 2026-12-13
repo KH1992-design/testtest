@@ -548,6 +548,8 @@ function viewStart() {
   <div class="deco" style="width:150px;height:150px;background:rgba(255,255,255,.10);right:-40px;top:-50px"></div>
   <button class="eye" data-a="hide" aria-label="${S.settings.hide ? 'Bedragen tonen' : 'Bedragen verbergen'}">${svg(S.settings.hide ? 'eyeoff' : 'eye', 22)}</button>
   <div style="display:flex;flex-direction:column;gap:6px;position:relative"><span style="font-size:14px;font-weight:700">Over in ${mName(m)}</span><span class="big">${A(t.over, t.over < 0 ? '− ' : '')}</span></div>
+  ${t.ink > 0 ? `<div style="display:flex;flex-direction:column;gap:6px;position:relative"><div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:rgba(255,255,255,.25)" aria-hidden="true"><div style="width:${Math.max(0, Math.min(100, t.sp / t.ink * 100))}%;background:#F7B7D6"></div><div style="width:${Math.max(0, Math.min(100, (t.ink - t.sp) / t.ink * 100))}%;background:#fff"></div></div>
+  <div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;font-weight:700"><span><i class="dot" style="background:#F7B7D6"></i> Gespaard${incPc(t.sp, t.ink)}</span><span><i class="dot" style="background:#fff"></i> Beschikbaar voor kosten${incPc(t.ink - t.sp, t.ink)}</span></div></div>` : ''}
   <div class="tiles"><div class="tile"><span>Inkomsten</span><span>${A(t.ink)}</span></div><div class="tile"><span>Uitgaven</span><span>${A(t.uit)}</span></div><div class="tile"><span>Gespaard</span><span>${A(t.sp, t.sp < 0 ? '− ' : '')}</span></div></div></div>
   <button class="card" data-a="tab" data-v="kosten" style="border:0;text-align:left">
   <div class="line"><span class="h3">Vaste kosten</span><span style="color:var(--vio);font-weight:800;font-size:13px">${fp.nPaid} van ${fp.n} betaald ›</span></div>
@@ -578,10 +580,8 @@ function viewInkomsten() {
   ${monthNav('Inkomsten')}
   <div class="hero" style="background:#5B4BDB;gap:12px"><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:14px;font-weight:700">Ontvangen in ${mName(m)}</span><span class="big">${A(t.ink)}</span></div>
   <div style="background:rgba(255,255,255,.14);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:14px">
-  ${t.ink > 0 ? `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:rgba(255,255,255,.25)" aria-hidden="true"><div style="width:${Math.max(0, Math.min(100, t.sp / t.ink * 100))}%;background:#F7B7D6"></div><div style="width:${Math.max(0, Math.min(100, (t.ink - t.sp) / t.ink * 100))}%;background:#fff"></div></div>` : ''}
-  <div class="line"><span><i class="dot" style="background:#F7B7D6"></i> Gespaard deze maand</span><span class="val">${A(t.sp, '− ')}${incPc(t.sp, t.ink)}</span></div>
-  <div class="line" style="font-size:15px;font-weight:800"><span><i class="dot" style="background:#fff"></i> Beschikbaar voor kosten</span><span class="val">${A(t.ink - t.sp, t.ink - t.sp < 0 ? '− ' : '')}${incPc(t.ink - t.sp, t.ink)}</span></div>
-  <span style="font-size:12px;font-weight:600;opacity:.85">Percentages: aandeel van de totale inkomsten van ${mName(m)}.</span></div></div>
+  <div class="line"><span>Gespaard deze maand</span><span class="val">${A(t.sp, '− ')}</span></div>
+  <div class="line" style="font-size:15px;font-weight:800"><span>Beschikbaar voor kosten</span><span class="val">${A(t.ink - t.sp, t.ink - t.sp < 0 ? '− ' : '')}</span></div></div></div>
   <div class="line"><span class="h2">Per post</span><button class="mini" data-a="add" data-v="income">+ Inkomst</button></div>
   <div class="list">${rows || '<div class="empty">Nog geen inkomstenposten. Voeg ze toe via Instellingen.</div>'}</div>
   ${other.length ? `<span class="h3">Andere inkomsten</span><div class="list">${other.map(txRow).join('')}</div>` : ''}
@@ -939,7 +939,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 19 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 20 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
