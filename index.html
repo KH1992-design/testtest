@@ -98,6 +98,8 @@ nav .plus{width:58px;height:58px;margin-top:-30px;border-radius:21px;background:
 .bars .c{display:flex;flex-direction:column;align-items:center;gap:5px;flex:1}
 .bars .b{display:flex;align-items:flex-end;gap:2px;height:120px}
 .bars .b div{width:8px;border-radius:4px}
+.bars .b .stk{display:flex;flex-direction:column;overflow:hidden}
+.bars .b .stk div{width:100%;border-radius:0;min-height:0}
 .bars span{font-size:10px;font-weight:700;color:var(--muted)}
 .legend{display:flex;flex-direction:column;gap:6px;font-size:12.5px;font-weight:700;flex:1;min-width:0}
 .legend div{display:flex;align-items:center;gap:7px}
@@ -601,8 +603,8 @@ function costCard(m) {
   return `<div class="card" style="gap:10px">
   <div class="line"><span class="h3">Kosten in ${mName(m)}</span><span class="f" style="font-size:22px">${A(c.totaal)}</span></div>
   ${pctToggle()}
-  <div class="bar" style="display:flex;background:${tint('#FF6B5A', .35)}"><div style="width:${pv}%;background:#5B4BDB;border-radius:0"></div><div style="width:${100 - pv}%;background:#FF6B5A;border-radius:0"></div></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${tile('vast', '#5B4BDB', 'Vaste kosten', c.vast, `${c.nPaid} van ${c.n} betaald${c.unknown ? ' · ' + c.unknown + '× bedrag?' : ''}`)}${tile('andere', '#E0533F', 'Variabele kosten', c.variabel, `${c.nVar} uitgave${c.nVar === 1 ? '' : 'n'}`)}</div>
+  <div class="bar" style="display:flex;background:${tint('#FF6B5A', .35)}"><div style="width:${pv}%;background:#B3261E;border-radius:0"></div><div style="width:${100 - pv}%;background:#FF6B5A;border-radius:0"></div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${tile('vast', '#B3261E', 'Vaste kosten', c.vast, `${c.nPaid} van ${c.n} betaald${c.unknown ? ' · ' + c.unknown + '× bedrag?' : ''}`)}${tile('andere', '#E0533F', 'Variabele kosten', c.variabel, `${c.nVar} uitgave${c.nVar === 1 ? '' : 'n'}`)}</div>
   <span class="hint">Vaste kosten gemiddeld per maand: <b>${A(c.avg)}</b> (kosten per trimester of per jaar gespreid over de maanden). Spaaropdrachten (${A(c.sparen)}) tellen niet mee als kost.${S.settings.pct ? ' Percentages: aandeel van de totale kosten.' : ''}</span></div>`;
 }
 function viewKosten() {
@@ -770,6 +772,82 @@ function donut(parts, total) {
   return `<div style="position:relative;width:140px;height:140px;flex:none"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Ringdiagram per categorie" style="transform:rotate(-90deg)"><circle cx="70" cy="70" r="52" fill="none" stroke="#ECEAFF" stroke-width="22"/>${arcs}</svg>
   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font-size:11px;font-weight:700;color:var(--muted)">Uitgaven</span><span class="f" style="font-size:16px"><span class="amt">${fmt0(total)}</span></span></div></div>`;
 }
+/* v16: detail van een categorie (posten) en van een post (alle verrichtingen) */
+const NOPOST = '(zonder post)';
+const postOf = t => t.post || NOPOST;
+const sumAmt = l => r2(l.reduce((a, t) => a + t.amount, 0));
+const byDateDesc = (a, b) => b.date > a.date ? 1 : b.date < a.date ? -1 : 0;
+function sheetCat(catId) {
+  const c = cat(catId), m = ui.month, inc = monthTotals(m).ink;
+  const l = txIn(m).filter(t => t.type === 'expense' && t.catId === catId).sort(byDateDesc);
+  const by = {}; for (const t of l) (by[postOf(t)] = by[postOf(t)] || []).push(t);
+  const posts = Object.keys(by).sort((a, b) => sumAmt(by[b]) - sumAmt(by[a]));
+  const tot = sumAmt(l);
+  openSheet(`<div class="line"><span class="h2">${esc(c?.name || 'Categorie')}</span><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="close" aria-label="Sluiten">${svg('x', 20)}</button></div>
+  <div class="line"><span class="hint">${mLabel(m)}</span><span class="val">${A(tot)}${PC(tot, inc)}</span></div>
+  <span class="h3" style="font-size:15px">Posten</span>
+  <div class="list">${posts.map((p, i) => `<button class="item" data-a="postdetail" data-v="${i}">${iconBox(c?.color || '#6C7A89', catIcon(c?.name))}<div class="grow"><span class="nm">${esc(p)}</span><span class="ds">${by[p].length} verrichting${by[p].length === 1 ? '' : 'en'} · tik voor alle maanden</span></div><span class="val">${A(sumAmt(by[p]))}${PC(sumAmt(by[p]), inc)} ›</span></button>`).join('') || '<div class="empty">Geen uitgaven deze maand.</div>'}</div>
+  ${l.length ? `<span class="h3" style="font-size:15px">Alle verrichtingen deze maand</span><div class="list">${l.map(txRow).join('')}</div>` : ''}
+  ${S.settings.pct ? '<span class="hint">Percentages: aandeel van de inkomsten van de maand.</span>' : ''}`, { catId, posts }); document.getElementById('panel').scrollTop = 0;
+}
+function sheetPost(catId, post, mode) {
+  const c = cat(catId), m = ui.month;
+  const all = S.tx.filter(t => t.type === 'expense' && t.catId === catId && postOf(t) === post).sort(byDateDesc);
+  const seg = `<div class="seg" style="grid-template-columns:1fr 1fr"><button class="${mode === 'maand' ? 'on' : ''}" data-a="postmode" data-v="maand">${mName(m)[0].toUpperCase() + mName(m).slice(1)}</button><button class="${mode === 'alle' ? 'on' : ''}" data-a="postmode" data-v="alle">Alle maanden</button></div>`;
+  let body;
+  if (mode === 'maand') {
+    const l = all.filter(t => (t.month || t.date.slice(0, 7)) === m);
+    body = `<div class="line"><span class="hint">${mLabel(m)} · ${l.length} verrichting${l.length === 1 ? '' : 'en'}</span><span class="val">${A(sumAmt(l))}${PC(sumAmt(l), monthTotals(m).ink)}</span></div>
+    <div class="list">${l.map(txRow).join('') || '<div class="empty">Geen verrichtingen deze maand.</div>'}</div>`;
+  } else {
+    const g = {}; for (const t of all) { const k = t.month || t.date.slice(0, 7); (g[k] = g[k] || []).push(t); }
+    const ms = Object.keys(g).sort().reverse();
+    const first = ms[ms.length - 1], last = ms[0]; let n = 0; if (first) { let x = first; while (x <= last) { n++; x = mAdd(x, 1); } }
+    const tot = sumAmt(all);
+    body = `<div class="card" style="background:var(--bg);gap:6px"><div class="line"><span>Totaal (${all.length} verrichting${all.length === 1 ? '' : 'en'})</span><span class="val">${A(tot)}</span></div>
+    <div class="line"><span>Gemiddeld per maand${n ? ` (${n} maand${n === 1 ? '' : 'en'})` : ''}</span><span class="val">${A(n ? tot / n : 0)}</span></div></div>
+    ${ms.map(k => `<div class="line" style="margin-top:6px"><span class="h3" style="font-size:15px">${mLabel(k)}</span><span class="val">${A(sumAmt(g[k]))}${PC(sumAmt(g[k]), monthTotals(k).ink)}</span></div><div class="list">${g[k].map(txRow).join('')}</div>`).join('') || '<div class="empty">Nog geen verrichtingen.</div>'}`;
+  }
+  openSheet(`<div class="line"><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="postback" aria-label="Terug">${svg('left', 20)}</button><div style="flex:1;min-width:0;padding:0 10px"><span class="h2" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(post)}</span><span class="ds">${esc(c?.name || '')}</span></div><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="close" aria-label="Sluiten">${svg('x', 20)}</button></div>
+  ${seg}${body}`, { catId, post, mode }); document.getElementById('panel').scrollTop = 0;
+}
+/* v15: opvallende wijzigingen t.o.v. de vorige maanden */
+const CH_MIN = 50, CH_PCT = 0.25;
+function changesCard(m) {
+  const cur = m === curMonth();
+  const hasExp = mm => txIn(mm).some(t => t.type === 'expense');
+  // Een onvolledige eerste maand (gegevens pas vanaf na de 7e) telt niet mee
+  const full = mm => hasExp(mm) && (hasExp(mAdd(mm, -1)) || txIn(mm).filter(t => t.type === 'expense').some(t => +t.date.slice(8, 10) <= 7));
+  const prev = [1, 2, 3].map(i => mAdd(m, -i)).filter(full);
+  const out = [];
+  if (prev.length) {
+    const varBy = mm => { const o = {}; for (const t of txIn(mm)) if (t.type === 'expense' && !t.fixedId) o[t.catId] = (o[t.catId] || 0) + t.amount; return o; };
+    const now = varBy(m), pv = prev.map(varBy);
+    const ids = new Set([...Object.keys(now), ...pv.flatMap(o => Object.keys(o))]);
+    for (const id of ids) {
+      const a = r2(now[id] || 0), avg = r2(pv.reduce((x, o) => x + (o[id] || 0), 0) / prev.length), d = r2(a - avg);
+      if (Math.abs(d) < CH_MIN || (avg > 0 && Math.abs(d) < avg * CH_PCT)) continue;
+      if (cur && d < 0) continue;
+      out.push({ k: 'cat', id, a, avg, d });
+    }
+  }
+  for (const f of S.fixed) {
+    const t = S.tx.find(x => x.fixedId === f.id && x.month === m); if (!t) continue;
+    const p = S.tx.filter(x => x.fixedId === f.id && x.month < m).sort((a, b) => a.month < b.month ? 1 : -1)[0]; if (!p) continue;
+    const d = r2(t.amount - p.amount); if (Math.abs(d) < 0.995) continue;
+    out.push({ k: 'fix', f, a: t.amount, avg: p.amount, pm: p.month, d });
+  }
+  const per = prev.length === 1 ? 'vorige maand' : `de vorige ${prev.length} maanden`;
+  if (!out.length) return prev.length ? `<div class="card"><span class="h3">Opvallende wijzigingen</span><span class="hint">Geen grote wijzigingen tegenover ${per}.</span></div>` : '';
+  out.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  const pill = (d, base) => { const up = d > 0; return `<span style="display:inline-block;padding:2px 8px;border-radius:9px;font-size:12px;font-weight:800;background:${up ? '#FFE3DF' : '#DFF5E8'};color:${up ? '#B3261E' : '#1E7B4F'};white-space:nowrap">${up ? '▲ +' : '▼ −'}${S.settings.hide ? '•••' : (Math.abs(d) < 100 ? fmt(Math.abs(d)) : fmt0(Math.abs(d)))}${base > 0 ? ' · ' + (up ? '+' : '−') + Math.round(Math.abs(d) / base * 100) + ' %' : ' · nieuw'}</span>`; };
+  const row = o => { const c = o.k === 'cat' ? cat(o.id) : cat(o.f.catId);
+    const nm = o.k === 'cat' ? (c?.name || 'Onbekend') : o.f.name;
+    const sub = o.k === 'cat' ? (prev.length === 1 ? `Variabel · vorige maand ${A(o.avg)}` : `Variabel · gemiddeld ${A(o.avg)} (${per})`) : `Vaste kost · vorige betaling (${mName(o.pm)}) ${A(o.avg)}`;
+    return `<button class="line" style="border:0;background:none;padding:8px 2px;align-items:center;text-align:left;width:100%" ${o.k === 'cat' ? `data-a="catdetail" data-v="${o.id}"` : `data-a="gofix"`}><span style="min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-weight:800"><i class="dot" style="background:${c?.color || '#6C7A89'}"></i> ${esc(nm)}</span><span class="ds">${sub}</span></span><span style="display:flex;flex-direction:column;align-items:flex-end;gap:3px"><span class="val">${A(o.a)}</span>${pill(o.d, o.avg)}</span></button>`; };
+  return `<div class="card" style="gap:2px"><span class="h3">Opvallende wijzigingen</span>${out.slice(0, 8).map(row).join('<div class="sep" style="margin:0"></div>')}
+  <span class="hint" style="margin-top:6px">Variabele kosten per categorie tegenover het gemiddelde van ${per} (vanaf ${fmt0(CH_MIN)} én ${Math.round(CH_PCT * 100)} % verschil)${cur ? '. Lopende maand: alleen stijgingen' : ''}. Vaste kosten: elk ander bedrag dan de vorige betaling.</span></div>`;
+}
 /* v12: percentages naast de bedragen (schakelaar, onthouden in de instellingen) */
 const PC = (v, base) => S.settings.pct ? `<span class="pc">${base > 0 ? (Math.round(v / base * 1000) / 10).toLocaleString('nl-BE') + ' %' : '–'}</span>` : '';
 const pctToggle = () => `<div class="chips" style="justify-content:flex-end"><button class="chip ${S.settings.pct ? '' : 'on'}" data-a="pct" data-v="0">€</button><button class="chip ${S.settings.pct ? 'on' : ''}" data-a="pct" data-v="1">€ + %</button></div>`;
@@ -789,8 +867,9 @@ function viewOverzicht() {
   <div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(t.sp, t.sp < 0 ? '+ ' : '− ')}${PC(t.sp, t.ink)}</span></div>
   <div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span><i class="dot" style="background:#5B4BDB"></i> Over</span><span class="val">${A(t.over, t.over < 0 ? '− ' : '')}${PC(t.over, t.ink)}</span></div>
   ${S.settings.pct ? '<span class="hint">Percentages: aandeel van de inkomsten van de maand.</span>' : ''}</div>
-  <div class="card"><span class="h3">Uitgaven per categorie</span>${arr.length ? `<div style="display:flex;align-items:center;gap:14px">${donut(parts, t.uit)}<div class="legend">${parts.map(p => `<div><i class="dot" style="background:${p.c}"></i><span>${esc(p.n)}</span>${S.settings.pct ? PC(p.v, t.uit) : `<span class="ds amt">${fmt0(p.v)}</span>`}</div>`).join('')}</div></div>
-  <div class="list" style="gap:2px">${arr.map(p => `<button class="line" style="border:0;background:none;padding:6px 2px" data-a="catdetail" data-v="${p.id}"><span><i class="dot" style="background:${p.c}"></i> ${esc(p.n)}</span><span class="val">${A(p.v)}${PC(p.v, t.uit)} ›</span></button>`).join('')}</div>${S.settings.pct ? '<span class="hint">Percentages: aandeel van de totale uitgaven.</span>' : ''}` : '<span class="hint">Nog geen uitgaven deze maand.</span>'}</div>
+  ${changesCard(m)}
+  <div class="card"><span class="h3">Uitgaven per categorie</span>${arr.length ? `<div style="display:flex;align-items:center;gap:14px">${donut(parts, t.uit)}<div class="legend">${parts.map(p => `<div><i class="dot" style="background:${p.c}"></i><span>${esc(p.n)}</span>${S.settings.pct ? PC(p.v, t.ink) : `<span class="ds amt">${fmt0(p.v)}</span>`}</div>`).join('')}</div></div>
+  <div class="list" style="gap:2px">${arr.map(p => `<button class="line" style="border:0;background:none;padding:6px 2px" data-a="catdetail" data-v="${p.id}"><span><i class="dot" style="background:${p.c}"></i> ${esc(p.n)}</span><span class="val">${A(p.v)}${PC(p.v, t.ink)} ›</span></button>`).join('')}</div>${S.settings.pct ? '<span class="hint">Percentages: aandeel van de inkomsten van de maand.</span>' : ''}` : '<span class="hint">Nog geen uitgaven deze maand.</span>'}</div>
   <div class="card"><span class="h3">Inkomsten</span>${Object.keys(incBy).length ? Object.entries(incBy).map(([k, v]) => `<div class="line"><span>${esc(k)}</span><span class="val">${A(v)}${PC(v, t.ink)}</span></div>`).join('') : '<span class="hint">Nog geen inkomsten deze maand.</span>'}</div>
   </div>`;
 }
@@ -798,14 +877,20 @@ function viewJaar(seg) {
   const y = ui.year; let T = { ink: 0, uit: 0, sp: 0, over: 0 }; const ms = [];
   for (let i = 1; i <= 12; i++) { const m = `${y}-${pad(i)}`; const t = monthTotals(m); ms.push(t); for (const k in T) T[k] += t[k]; }
   const max = Math.max(1, ...ms.map(t => Math.max(t.ink, t.uit)));
-  const bars = ms.map((t, i) => `<div class="c"><div class="b"><div style="height:${Math.round(t.ink / max * 118)}px;background:#5B4BDB"></div><div style="height:${Math.round(t.uit / max * 118)}px;background:#FF6B5A"></div></div><span>${MK[i]}</span></div>`).join('');
+  const fx = ms.map((t, i) => { const m = `${y}-${pad(i + 1)}`; return Math.min(t.uit, Math.max(0, txIn(m).filter(x => x.type === 'expense' && x.fixedId).reduce((a, x) => a + x.amount, 0))); });
+  const FX = fx.reduce((a, v) => a + v, 0);
+  const bars = ms.map((t, i) => { const hT = Math.round(Math.max(0, t.uit) / max * 118), hF = t.uit > 0 ? Math.round(fx[i] / t.uit * hT) : 0;
+    return `<div class="c"><div class="b"><div style="height:${Math.round(t.ink / max * 118)}px;background:#5B4BDB"></div><div class="stk" style="height:${hT}px"><div style="flex:${hT - hF};background:#FF6B5A"></div><div style="flex:${hF};background:#B3261E"></div></div></div><span>${MK[i]}</span></div>`; }).join('');
   const gs = GROUPS.map(g => { let v = 0; for (const t of S.tx) if (t.date.startsWith(String(y)) && t.potId && pot(t.potId)?.group === g.id) { if (t.type === 'save') v += t.amount; if (t.type === 'withdraw') v -= t.amount; }
     return `<div style="background:${g.color};border-radius:18px;padding:10px 12px;color:#fff;display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:11px;font-weight:700">${g.name}</span><span class="f" style="font-size:15px"><span class="amt">${v < 0 ? '− ' : '+ '}${fmt0(Math.abs(v))}</span></span>${S.settings.pct ? `<span style="font-size:11px;font-weight:700">${T.ink > 0 ? (Math.round(v / T.ink * 1000) / 10).toLocaleString('nl-BE') + ' % van inkomsten' : ''}</span>` : ''}</div>`; }).join('');
   return `<div class="deco" style="width:200px;height:200px;background:#FFE3DF;top:-80px;right:-60px"></div><div class="wrap">
   <div class="head"><button class="ibtn" data-a="year" data-v="-1" aria-label="Vorig jaar">${svg('left', 20)}</button><div class="t" style="align-items:center"><span class="sub">Jaaroverzicht</span><span class="h1" style="font-size:24px">${y}</span></div><button class="ibtn" data-a="year" data-v="1" aria-label="Volgend jaar">${svg('right', 20)}</button></div>
   ${seg}
   <div class="card"><div class="line"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span class="val">${A(T.ink)}${PC(T.ink, T.ink)}</span></div><div class="line"><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span><span class="val">${A(T.uit, '− ')}${PC(T.uit, T.ink)}</span></div><div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(T.sp, T.sp < 0 ? '+ ' : '− ')}${PC(T.sp, T.ink)}</span></div><div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span>Over</span><span class="val">${A(T.over, T.over < 0 ? '− ' : '')}${PC(T.over, T.ink)}</span></div>${S.settings.pct ? '<span class="hint">Percentages: aandeel van de inkomsten van het jaar.</span>' : ''}</div>
-  <div class="card"><div class="line"><span class="h3">Per maand</span><span class="ds" style="display:flex;gap:10px"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span></span></div><div class="bars" role="img" aria-label="Inkomsten en uitgaven per maand">${bars}</div></div>
+  <div class="card"><span class="h3">Per maand</span><div class="ds" style="display:flex;gap:12px;flex-wrap:wrap"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span><i class="dot" style="background:#B3261E"></i> Vaste kosten</span><span><i class="dot" style="background:#FF6B5A"></i> Variabele kosten</span></div><div class="bars" role="img" aria-label="Inkomsten, vaste en variabele kosten per maand">${bars}</div>
+  <div class="line" style="font-size:14px"><span><i class="dot" style="background:#B3261E"></i> Vaste kosten ${y}</span><span class="val">${A(FX)}${PC(FX, T.uit)}</span></div>
+  <div class="line" style="font-size:14px"><span><i class="dot" style="background:#FF6B5A"></i> Variabele kosten ${y}</span><span class="val">${A(T.uit - FX)}${PC(T.uit - FX, T.uit)}</span></div>
+  <span class="hint">Spaaropdrachten tellen niet mee als kost.${S.settings.pct ? ' Percentages: aandeel van de totale kosten.' : ''}</span></div>
   <span class="h3" style="font-size:18px">Gespaard in ${y}</span><div class="tiles">${gs}</div></div>`;
 }
 
@@ -832,7 +917,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 12 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 16 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -1255,7 +1340,7 @@ function sheetBankItem(i) {
   }
   const cond = r && (r.memo || r.amount != null);
   const rem = sheetState && sheetState.i === i && sheetState.rem ? sheetState.rem : (kind === 'savings' ? 'all' : (cond ? 'cond' : 'all'));
-  const kw = cond ? r.memo : suggestKw(it.memo), useAmt = cond ? r.amount != null : !kw;
+  const sug = suggestKw(it.memo), kw = cond ? r.memo : String(it.memo || '').trim(), useAmt = cond ? r.amount != null : !kw;
   const same = bank().pending.items.filter(x => x.key === it.key).length;
   openSheet(`<div class="line"><span class="h2" style="overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</span><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="close" aria-label="Sluiten">${svg('x', 20)}</button></div>
   <div class="card" style="background:var(--bg);gap:4px"><div class="line"><span>${dLabel(it.date)} ${it.date.slice(0, 4)}</span><span class="val" style="font-size:20px">${A(it.amount, neg ? '− ' : '+ ')}</span></div>
@@ -1265,8 +1350,9 @@ function sheetBankItem(i) {
   ${kind === 'savings' ? `<span class="hint">De app onthoudt <b>${esc(it.name)}</b> als spaarrekening. Je kunt dat wissen in ⚙️ Instellingen.</span>` : `<div class="fld">Onthouden${same > 1 ? ` <span class="ds">(${same} bewegingen met ${esc(it.name)} in deze lijst)</span>` : ''}<div class="seg" style="grid-template-columns:1fr 1fr 1fr"><button class="${rem === 'all' ? 'on' : ''}" data-a="brem" data-v="all">Altijd</button><button class="${rem === 'cond' ? 'on' : ''}" data-a="brem" data-v="cond">Met voorwaarde</button><button class="${rem === 'once' ? 'on' : ''}" data-a="brem" data-v="once">Alleen nu</button></div></div>
   <div id="b-cond" class="card" style="background:var(--bg);gap:10px;${rem === 'cond' ? '' : 'display:none'}">
     <label class="fld">Mededeling bevat<input id="f-kw" value="${esc(kw)}" placeholder="bv. loon, bakker, salaris" data-in="bcond" autocomplete="off"></label>
+    ${sug && sug !== normKw(kw) ? `<div class="chips" style="flex-wrap:wrap;margin-top:-4px"><button class="chip" data-a="bkwsug" data-v="${esc(sug)}" style="background:#fff;color:var(--vio2);box-shadow:0 2px 8px rgba(91,75,219,.15)">Alleen „${esc(sug)}” gebruiken</button></div>` : ''}
     <label class="line" style="justify-content:flex-start;gap:10px;font-weight:700"><input type="checkbox" id="f-amt" ${useAmt ? 'checked' : ''} data-ch="bcond" style="width:22px;height:22px;accent-color:var(--vio)"> Alleen bij een bedrag van ${fmt(Math.abs(it.amount))}</label>
-    <span class="hint">Laat datums en nummers weg die elke keer veranderen. Bij meerdere woorden moeten ze allemaal in de mededeling staan.</span>
+    <span class="hint">De mededeling van deze beweging is al ingevuld. Haal datums en nummers weg die elke keer veranderen, anders vindt de app de volgende keer niets. Alle woorden die overblijven, moeten in de mededeling staan.</span>
   </div>
   <span class="hint" id="b-remhint">${remHint(it, rem, kw, useAmt)}</span>`}
   <button class="btn" data-a="bsave">Toewijzen</button>
@@ -1373,6 +1459,8 @@ const actions = {
   brem: (v, el) => { sheetState.rem = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); const c = document.getElementById('b-cond'); if (c) c.style.display = v === 'cond' ? '' : 'none'; bCondUpdate(); if (v === 'cond') { const k = document.getElementById('f-kw'); if (k && !k.value) k.focus(); } },
   bcondin: bCondUpdate,
   pct: v => { S.settings.pct = v === '1'; save(); render(); },
+  gofix: () => { ui.tab = 'kosten'; ui.kTab = 'vast'; window.scrollTo(0, 0); render(); },
+  bkwsug: (v, el) => { const k = document.getElementById('f-kw'); if (k) k.value = v; el.parentElement.remove(); bCondUpdate(); },
   btog: (v, el) => { const l = sheetState[el.dataset.g]; const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); el.classList.toggle('on', i < 0); },
   bsave: bankSaveItem,
   bunset: () => { const it = bank().pending.items[sheetState.i]; Object.assign(it, { man: true, st: 'todo', tgt: null, why: '' }); classify(); save(); closeSheet(); render(); },
@@ -1434,7 +1522,10 @@ const actions = {
     const a = r2(parseAmt(r)); if (!(a > 0)) { toast('Ongeldig bedrag'); return; }
     S.tx.push({ id: uid(), type: 'income', incomeId: p.id, post: p.name, month: m, date: m === curMonth() ? todayStr() : `${m}-01`, amount: a, note: '' }); save(); render();
   },
-  catdetail: v => { const c = cat(v); const l = txIn(ui.month).filter(t => t.type === 'expense' && t.catId === v).sort((a, b) => b.date > a.date ? 1 : -1); openSheet(`<span class="h2">${esc(c?.name || 'Categorie')}</span><span class="hint">${mLabel(ui.month)}</span><div class="list">${l.map(txRow).join('')}</div>`); },
+  catdetail: v => sheetCat(v),
+  postdetail: v => sheetPost(sheetState.catId, sheetState.posts[+v], 'maand'),
+  postmode: v => sheetPost(sheetState.catId, sheetState.post, v),
+  postback: () => sheetCat(sheetState.catId),
   backup: makeBackup,
   expsave: () => doExport('save'),
   expshare: () => doExport('share'),
