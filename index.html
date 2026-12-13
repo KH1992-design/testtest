@@ -109,6 +109,7 @@ body.hide .amt{filter:blur(7px);user-select:none}
 .set h3{margin:6px 0 0}
 .mini{border:0;background:var(--lav);color:var(--vio2);font-weight:800;font-size:13px;height:34px;border-radius:12px;padding:0 12px}
 .mini.red{background:#FFE3DF;color:#B3261E}
+.pc{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:var(--lav);color:var(--vio2);font-size:12px;font-weight:800;font-family:Nunito,sans-serif;vertical-align:1px}
 #panel .chip{background:var(--bg)}
 #panel .chip.on{background:var(--lav)}
 </style>
@@ -236,6 +237,12 @@ function migrate(s) {
   if (!s.settings.mig11) { // v11: bankuittreksels (onthouden toewijzingen en ingelezen bewegingen)
     s.bank = Object.assign({ rules: [], seen: {}, pending: null }, s.bank || {});
     s.settings.mig11 = true;
+  }
+  if (!s.settings.mig12) { // v12: regels met voorwaarde (trefwoord/bedrag) en lijst van ingelezen uittreksels
+    s.bank = s.bank || { rules: [], seen: {}, pending: null };
+    for (const r of s.bank.rules || []) if (r.amount === undefined) r.amount = null;
+    s.bank.log = s.bank.log || [];
+    s.settings.mig12 = true;
   }
   return s;
 }
@@ -404,7 +411,7 @@ function importData(j, mode) {
     const mergeArr = (a, b) => { const ids = new Set(a.map(x => x.id)); for (const x of b) if (!ids.has(x.id)) a.push(x); };
     for (const k of ['categories', 'incomePosts', 'fixed', 'pots', 'tx']) mergeArr(S[k], inc[k]);
     for (const [m, l] of Object.entries(inc.skips || {})) S.skips[m] = [...new Set([...(S.skips[m] || []), ...l])];
-    if (inc.bank) { const b = bank(); mergeArr(b.rules, inc.bank.rules || []); Object.assign(b.seen, inc.bank.seen || {}); }
+    if (inc.bank) { const b = bank(); mergeArr(b.rules, inc.bank.rules || []); Object.assign(b.seen, inc.bank.seen || {}); b.log = b.log || []; mergeArr(b.log, inc.bank.log || []); }
   } else S = inc;
   save(); runAutoSave();
 }
@@ -489,17 +496,18 @@ function txRow(t) {
     sign = t.type === 'withdraw' ? '− ' : (t.type === 'correction' ? (t.amount < 0 ? '− ' : '+ ') : ''); }
   return `<button class="item" data-a="tx" data-v="${t.id}">${iconBox(color, ic)}<div class="grow"><span class="nm">${esc(name)}</span><span class="ds">${esc(sub)} · ${dLabel(t.date)}${t.note ? ' · ' + esc(t.note) : ''}</span></div><span class="val" style="${valStyle}">${A(t.amount, sign)}</span></button>`;
 }
+/* v12: vaste kosten en spaaropdrachten apart (sp) */
 function fixedProgress(m) {
-  let due = 0, paid = 0, n = 0, nPaid = 0;
+  let due = 0, paid = 0, n = 0, nPaid = 0, sd = 0, spd = 0, sn = 0, snp = 0;
   for (const f of S.fixed) if (isDue(f, m)) {
     const t = S.tx.find(x => x.fixedId === f.id && x.month === m); n++;
     if (t) { nPaid++; paid += t.amount; due += t.amount; } else due += amountFor(f, m) || 0;
   }
   for (const p of S.pots) if (p.monthly > 0 && !(p.firstMonth && m < p.firstMonth)) {
-    const t = S.tx.find(x => x.type === 'save' && x.auto && x.potId === p.id && x.month === m); n++;
-    if (t) { nPaid++; paid += t.amount; due += t.amount; } else if (!(S.skips[m] || []).includes(p.id)) due += p.monthly;
+    const t = S.tx.find(x => x.type === 'save' && x.auto && x.potId === p.id && x.month === m); sn++;
+    if (t) { snp++; spd += t.amount; sd += t.amount; } else if (!(S.skips[m] || []).includes(p.id)) sd += p.monthly;
   }
-  return { due: r2(due), paid: r2(paid), n, nPaid };
+  return { due: r2(due), paid: r2(paid), n, nPaid, sp: { due: r2(sd), paid: r2(spd), n: sn, nPaid: snp } };
 }
 
 function installBanner() {
@@ -541,7 +549,10 @@ function viewStart() {
   <button class="card" data-a="tab" data-v="kosten" style="border:0;text-align:left">
   <div class="line"><span class="h3">Vaste kosten</span><span style="color:var(--vio);font-weight:800;font-size:13px">${fp.nPaid} van ${fp.n} betaald ›</span></div>
   <div class="bar"><div style="width:${pct}%"></div></div>
-  <span class="hint">Nog ${A(Math.max(0, fp.due - fp.paid))} af te vinken in ${mName(m)}</span></button>
+  <span class="hint">${A(fp.paid)} van ${A(fp.due)} · nog ${A(Math.max(0, fp.due - fp.paid))} af te vinken in ${mName(m)}</span>
+  ${fp.sp.n ? `<div class="line" style="margin-top:4px"><span class="h3" style="font-size:15px">Spaaropdrachten</span><span style="color:#C93A80;font-weight:800;font-size:13px">${fp.sp.nPaid} van ${fp.sp.n} gespaard</span></div>
+  <div class="bar" style="background:${tint('#C93A80', .18)}"><div style="width:${fp.sp.due ? Math.min(100, Math.round(fp.sp.paid / fp.sp.due * 100)) : 0}%;background:#C93A80"></div></div>
+  <span class="hint">${A(fp.sp.paid)} van ${A(fp.sp.due)} · automatisch op de ${S.settings.spaarDag}e</span>` : ''}</button>
   <div class="line"><span class="h2">Laatste bewegingen</span></div>
   <div class="list">${recent.length ? recent.map(txRow).join('') : '<div class="empty">Nog niets ingevoerd. Tik op de + om te beginnen.</div>'}</div>
   </div>`;
@@ -569,14 +580,40 @@ function viewInkomsten() {
   </div>`;
 }
 
+/* v12: overzicht vaste en variabele kosten van een maand (sparen telt niet mee als kost) */
+function costSummary(m) {
+  let vast = 0, paid = 0, n = 0, nPaid = 0, unknown = 0, avg = 0;
+  for (const f of S.fixed) {
+    if (f.start && f.start <= m && (!f.end || m <= f.end)) avg += (amountFor(f, m) || 0) / (STEP[f.freq] || 1);
+    if (!isDue(f, m)) continue;
+    const t = S.tx.find(x => x.fixedId === f.id && x.month === m); n++;
+    if (t) { nPaid++; paid += t.amount; vast += t.amount; } else { const a = amountFor(f, m); if (a == null) unknown++; else vast += a; }
+  }
+  const other = txIn(m).filter(t => t.type === 'expense' && !t.fixedId);
+  const variabel = other.reduce((a, t) => a + t.amount, 0);
+  let sparen = 0;
+  for (const p of S.pots) if (p.monthly > 0 && !(p.firstMonth && m < p.firstMonth)) { const t = S.tx.find(x => x.type === 'save' && x.auto && x.potId === p.id && x.month === m); if (t) sparen += t.amount; else if (!(S.skips[m] || []).includes(p.id)) sparen += p.monthly; }
+  return { vast: r2(vast), paid: r2(paid), n, nPaid, unknown, variabel: r2(variabel), nVar: other.length, totaal: r2(vast + variabel), avg: r2(avg), sparen: r2(sparen) };
+}
+function costCard(m) {
+  const c = costSummary(m); const pv = c.totaal > 0 ? Math.max(0, Math.min(100, Math.round(c.vast / c.totaal * 100))) : 0;
+  const tile = (tab, color, label, amount, sub) => `<button data-a="ktab" data-v="${tab}" style="border:0;text-align:left;background:${tint(color, .12)};border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:2px;min-width:0;cursor:pointer;outline:${ui.kTab === tab ? '2px solid ' + color : 'none'}"><span style="font-size:12px;font-weight:800;color:${color}"><i class="dot" style="background:${color}"></i>${label}</span><span class="f" style="font-size:19px;white-space:nowrap">${A(amount)}${PC(amount, c.totaal)}</span><span class="ds">${sub}</span></button>`;
+  return `<div class="card" style="gap:10px">
+  <div class="line"><span class="h3">Kosten in ${mName(m)}</span><span class="f" style="font-size:22px">${A(c.totaal)}</span></div>
+  ${pctToggle()}
+  <div class="bar" style="display:flex;background:${tint('#FF6B5A', .35)}"><div style="width:${pv}%;background:#5B4BDB;border-radius:0"></div><div style="width:${100 - pv}%;background:#FF6B5A;border-radius:0"></div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${tile('vast', '#5B4BDB', 'Vaste kosten', c.vast, `${c.nPaid} van ${c.n} betaald${c.unknown ? ' · ' + c.unknown + '× bedrag?' : ''}`)}${tile('andere', '#E0533F', 'Variabele kosten', c.variabel, `${c.nVar} uitgave${c.nVar === 1 ? '' : 'n'}`)}</div>
+  <span class="hint">Vaste kosten gemiddeld per maand: <b>${A(c.avg)}</b> (kosten per trimester of per jaar gespreid over de maanden). Spaaropdrachten (${A(c.sparen)}) tellen niet mee als kost.${S.settings.pct ? ' Percentages: aandeel van de totale kosten.' : ''}</span></div>`;
+}
 function viewKosten() {
   const m = ui.month;
-  const seg = `<div class="seg" style="grid-template-columns:1fr 1fr"><button class="${ui.kTab === 'vast' ? 'on' : ''}" data-a="ktab" data-v="vast">Vaste kosten</button><button class="${ui.kTab === 'andere' ? 'on' : ''}" data-a="ktab" data-v="andere">Andere uitgaven</button></div>`;
+  const seg = `<div class="seg" style="grid-template-columns:1fr 1fr"><button class="${ui.kTab === 'vast' ? 'on' : ''}" data-a="ktab" data-v="vast">Vaste kosten</button><button class="${ui.kTab === 'andere' ? 'on' : ''}" data-a="ktab" data-v="andere">Variabele kosten</button></div>`;
   let body = '';
   if (ui.kTab === 'vast') {
     const fp = fixedProgress(m); const pct = fp.due ? Math.min(100, Math.round(fp.paid / fp.due * 100)) : 0;
     body += `<div class="hero" style="background:#5B4BDB;padding:16px 18px;gap:10px;border-radius:24px"><div class="line" style="font-weight:700"><span class="f" style="font-size:24px">${A(fp.paid)}</span><span style="font-size:13px">van ${A(fp.due)}</span></div>
-    <div class="bar" style="background:rgba(255,255,255,.25)"><div style="width:${pct}%;background:#fff"></div></div><span style="font-size:13px;font-weight:700">${fp.nPaid} van ${fp.n} betaald · nog ${A(Math.max(0, fp.due - fp.paid))}</span></div>`;
+    <div class="bar" style="background:rgba(255,255,255,.25)"><div style="width:${pct}%;background:#fff"></div></div><span style="font-size:13px;font-weight:700">Vaste kosten: ${fp.nPaid} van ${fp.n} betaald · nog ${A(Math.max(0, fp.due - fp.paid))}</span>
+    ${fp.sp.n ? `<div style="border-top:1px solid rgba(255,255,255,.3);padding-top:8px;display:flex;justify-content:space-between;font-size:13px;font-weight:700"><span>Spaaropdrachten: ${fp.sp.nPaid} van ${fp.sp.n} gespaard</span><span>${A(fp.sp.paid)} van ${A(fp.sp.due)}</span></div>` : ''}</div>`;
     const groups = [];
     for (const c of S.categories) {
       const fs = S.fixed.filter(f => f.catId === c.id && isDue(f, m));
@@ -606,12 +643,12 @@ function viewKosten() {
     const used = [...new Set(other.map(t => t.catId))].map(cat).filter(Boolean);
     const list = other.filter(t => !ui.filter || t.catId === ui.filter).sort((a, b) => b.date > a.date ? 1 : -1);
     const tot = r2(other.reduce((a, t) => a + t.amount, 0)), totAll = r2(all.reduce((a, t) => a + t.amount, 0));
-    body += `<div class="hero" style="background:#FF6B5A;color:#1C2B33;padding:16px 18px;gap:4px;border-radius:24px"><span style="font-size:13px;font-weight:800">Andere uitgaven in ${mName(m)}</span><span class="f" style="font-size:28px">${A(tot)}</span><span style="font-size:13px;font-weight:700">Totale kosten deze maand: ${A(totAll)} (vast + andere)</span></div>
+    body += `<div class="hero" style="background:#FF6B5A;color:#1C2B33;padding:16px 18px;gap:4px;border-radius:24px"><span style="font-size:13px;font-weight:800">Variabele kosten in ${mName(m)}</span><span class="f" style="font-size:28px">${A(tot)}</span><span style="font-size:13px;font-weight:700">Alles behalve de vaste kosten</span></div>
     <div class="chips"><button class="chip ${!ui.filter ? 'on' : ''}" data-a="filter" data-v="">Alles</button>${used.map(c => `<button class="chip ${ui.filter === c.id ? 'on' : ''}" data-a="filter" data-v="${c.id}">${esc(c.name)}</button>`).join('')}</div>
-    <div class="list">${list.length ? list.map(txRow).join('') : '<div class="empty">Nog geen andere uitgaven deze maand.</div>'}</div>
+    <div class="list">${list.length ? list.map(txRow).join('') : '<div class="empty">Nog geen variabele kosten deze maand.</div>'}</div>
     <button class="btn2" data-a="add" data-v="expense">+ Uitgave toevoegen</button>`;
   }
-  return `<div class="deco" style="width:200px;height:200px;background:#FFF1C9;top:-80px;right:-60px"></div><div class="wrap">${monthNav('Kosten')}${seg}${body}</div>`;
+  return `<div class="deco" style="width:200px;height:200px;background:#FFF1C9;top:-80px;right:-60px"></div><div class="wrap">${monthNav('Kosten')}${costCard(m)}${seg}${body}</div>`;
 }
 
 function potItem(p) {
@@ -733,8 +770,11 @@ function donut(parts, total) {
   return `<div style="position:relative;width:140px;height:140px;flex:none"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Ringdiagram per categorie" style="transform:rotate(-90deg)"><circle cx="70" cy="70" r="52" fill="none" stroke="#ECEAFF" stroke-width="22"/>${arcs}</svg>
   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font-size:11px;font-weight:700;color:var(--muted)">Uitgaven</span><span class="f" style="font-size:16px"><span class="amt">${fmt0(total)}</span></span></div></div>`;
 }
+/* v12: percentages naast de bedragen (schakelaar, onthouden in de instellingen) */
+const PC = (v, base) => S.settings.pct ? `<span class="pc">${base > 0 ? (Math.round(v / base * 1000) / 10).toLocaleString('nl-BE') + ' %' : '–'}</span>` : '';
+const pctToggle = () => `<div class="chips" style="justify-content:flex-end"><button class="chip ${S.settings.pct ? '' : 'on'}" data-a="pct" data-v="0">€</button><button class="chip ${S.settings.pct ? 'on' : ''}" data-a="pct" data-v="1">€ + %</button></div>`;
 function viewOverzicht() {
-  const seg = `<div class="seg" style="grid-template-columns:1fr 1fr"><button class="${ui.oTab === 'maand' ? 'on' : ''}" data-a="otab" data-v="maand">Maand</button><button class="${ui.oTab === 'jaar' ? 'on' : ''}" data-a="otab" data-v="jaar">Jaar</button></div>`;
+  const seg = `<div class="seg" style="grid-template-columns:1fr 1fr"><button class="${ui.oTab === 'maand' ? 'on' : ''}" data-a="otab" data-v="maand">Maand</button><button class="${ui.oTab === 'jaar' ? 'on' : ''}" data-a="otab" data-v="jaar">Jaar</button></div>` + pctToggle();
   if (ui.oTab === 'jaar') return viewJaar(seg);
   const m = ui.month, t = monthTotals(m);
   const by = {}; for (const x of txIn(m)) if (x.type === 'expense') by[x.catId] = (by[x.catId] || 0) + x.amount;
@@ -744,13 +784,14 @@ function viewOverzicht() {
   const incBy = {}; for (const x of txIn(m)) if (x.type === 'income') { const k = x.post || 'Andere'; incBy[k] = (incBy[k] || 0) + x.amount; }
   return `<div class="deco" style="width:200px;height:200px;background:#E3EBFF;top:-80px;right:-60px"></div><div class="wrap">${monthNav('Overzicht')}${seg}
   <div class="card"><div style="display:flex;height:14px;border-radius:7px;overflow:hidden;gap:3px;background:var(--lav)" aria-hidden="true"><div style="flex:${t.uit / base};background:#FF6B5A"></div><div style="flex:${Math.max(0, t.sp) / base};background:#C93A80"></div><div style="flex:${Math.max(0, t.over) / base};background:#5B4BDB"></div></div>
-  <div class="line"><span>Inkomsten</span><span class="val">${A(t.ink)}</span></div>
-  <div class="line"><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span><span class="val">${A(t.uit, '− ')}</span></div>
-  <div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(t.sp, t.sp < 0 ? '+ ' : '− ')}</span></div>
-  <div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span><i class="dot" style="background:#5B4BDB"></i> Over</span><span class="val">${A(t.over, t.over < 0 ? '− ' : '')}</span></div></div>
-  <div class="card"><span class="h3">Uitgaven per categorie</span>${arr.length ? `<div style="display:flex;align-items:center;gap:14px">${donut(parts, t.uit)}<div class="legend">${parts.map(p => `<div><i class="dot" style="background:${p.c}"></i><span>${esc(p.n)}</span><span class="ds amt">${fmt0(p.v)}</span></div>`).join('')}</div></div>
-  <div class="list" style="gap:2px">${arr.map(p => `<button class="line" style="border:0;background:none;padding:6px 2px" data-a="catdetail" data-v="${p.id}"><span><i class="dot" style="background:${p.c}"></i> ${esc(p.n)}</span><span class="val">${A(p.v)} ›</span></button>`).join('')}</div>` : '<span class="hint">Nog geen uitgaven deze maand.</span>'}</div>
-  <div class="card"><span class="h3">Inkomsten</span>${Object.keys(incBy).length ? Object.entries(incBy).map(([k, v]) => `<div class="line"><span>${esc(k)}</span><span class="val">${A(v)}</span></div>`).join('') : '<span class="hint">Nog geen inkomsten deze maand.</span>'}</div>
+  <div class="line"><span>Inkomsten</span><span class="val">${A(t.ink)}${PC(t.ink, t.ink)}</span></div>
+  <div class="line"><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span><span class="val">${A(t.uit, '− ')}${PC(t.uit, t.ink)}</span></div>
+  <div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(t.sp, t.sp < 0 ? '+ ' : '− ')}${PC(t.sp, t.ink)}</span></div>
+  <div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span><i class="dot" style="background:#5B4BDB"></i> Over</span><span class="val">${A(t.over, t.over < 0 ? '− ' : '')}${PC(t.over, t.ink)}</span></div>
+  ${S.settings.pct ? '<span class="hint">Percentages: aandeel van de inkomsten van de maand.</span>' : ''}</div>
+  <div class="card"><span class="h3">Uitgaven per categorie</span>${arr.length ? `<div style="display:flex;align-items:center;gap:14px">${donut(parts, t.uit)}<div class="legend">${parts.map(p => `<div><i class="dot" style="background:${p.c}"></i><span>${esc(p.n)}</span>${S.settings.pct ? PC(p.v, t.uit) : `<span class="ds amt">${fmt0(p.v)}</span>`}</div>`).join('')}</div></div>
+  <div class="list" style="gap:2px">${arr.map(p => `<button class="line" style="border:0;background:none;padding:6px 2px" data-a="catdetail" data-v="${p.id}"><span><i class="dot" style="background:${p.c}"></i> ${esc(p.n)}</span><span class="val">${A(p.v)}${PC(p.v, t.uit)} ›</span></button>`).join('')}</div>${S.settings.pct ? '<span class="hint">Percentages: aandeel van de totale uitgaven.</span>' : ''}` : '<span class="hint">Nog geen uitgaven deze maand.</span>'}</div>
+  <div class="card"><span class="h3">Inkomsten</span>${Object.keys(incBy).length ? Object.entries(incBy).map(([k, v]) => `<div class="line"><span>${esc(k)}</span><span class="val">${A(v)}${PC(v, t.ink)}</span></div>`).join('') : '<span class="hint">Nog geen inkomsten deze maand.</span>'}</div>
   </div>`;
 }
 function viewJaar(seg) {
@@ -759,11 +800,11 @@ function viewJaar(seg) {
   const max = Math.max(1, ...ms.map(t => Math.max(t.ink, t.uit)));
   const bars = ms.map((t, i) => `<div class="c"><div class="b"><div style="height:${Math.round(t.ink / max * 118)}px;background:#5B4BDB"></div><div style="height:${Math.round(t.uit / max * 118)}px;background:#FF6B5A"></div></div><span>${MK[i]}</span></div>`).join('');
   const gs = GROUPS.map(g => { let v = 0; for (const t of S.tx) if (t.date.startsWith(String(y)) && t.potId && pot(t.potId)?.group === g.id) { if (t.type === 'save') v += t.amount; if (t.type === 'withdraw') v -= t.amount; }
-    return `<div style="background:${g.color};border-radius:18px;padding:10px 12px;color:#fff;display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:11px;font-weight:700">${g.name}</span><span class="f" style="font-size:15px"><span class="amt">${v < 0 ? '− ' : '+ '}${fmt0(Math.abs(v))}</span></span></div>`; }).join('');
+    return `<div style="background:${g.color};border-radius:18px;padding:10px 12px;color:#fff;display:flex;flex-direction:column;gap:2px;min-width:0"><span style="font-size:11px;font-weight:700">${g.name}</span><span class="f" style="font-size:15px"><span class="amt">${v < 0 ? '− ' : '+ '}${fmt0(Math.abs(v))}</span></span>${S.settings.pct ? `<span style="font-size:11px;font-weight:700">${T.ink > 0 ? (Math.round(v / T.ink * 1000) / 10).toLocaleString('nl-BE') + ' % van inkomsten' : ''}</span>` : ''}</div>`; }).join('');
   return `<div class="deco" style="width:200px;height:200px;background:#FFE3DF;top:-80px;right:-60px"></div><div class="wrap">
   <div class="head"><button class="ibtn" data-a="year" data-v="-1" aria-label="Vorig jaar">${svg('left', 20)}</button><div class="t" style="align-items:center"><span class="sub">Jaaroverzicht</span><span class="h1" style="font-size:24px">${y}</span></div><button class="ibtn" data-a="year" data-v="1" aria-label="Volgend jaar">${svg('right', 20)}</button></div>
   ${seg}
-  <div class="card"><div class="line"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span class="val">${A(T.ink)}</span></div><div class="line"><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span><span class="val">${A(T.uit, '− ')}</span></div><div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(T.sp, T.sp < 0 ? '+ ' : '− ')}</span></div><div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span>Over</span><span class="val">${A(T.over, T.over < 0 ? '− ' : '')}</span></div></div>
+  <div class="card"><div class="line"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span class="val">${A(T.ink)}${PC(T.ink, T.ink)}</span></div><div class="line"><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span><span class="val">${A(T.uit, '− ')}${PC(T.uit, T.ink)}</span></div><div class="line"><span><i class="dot" style="background:#C93A80"></i> Gespaard</span><span class="val">${A(T.sp, T.sp < 0 ? '+ ' : '− ')}${PC(T.sp, T.ink)}</span></div><div class="sep"></div><div class="line" style="font-size:16px;font-weight:800;color:var(--vio2)"><span>Over</span><span class="val">${A(T.over, T.over < 0 ? '− ' : '')}${PC(T.over, T.ink)}</span></div>${S.settings.pct ? '<span class="hint">Percentages: aandeel van de inkomsten van het jaar.</span>' : ''}</div>
   <div class="card"><div class="line"><span class="h3">Per maand</span><span class="ds" style="display:flex;gap:10px"><span><i class="dot" style="background:#5B4BDB"></i> Inkomsten</span><span><i class="dot" style="background:#FF6B5A"></i> Uitgaven</span></span></div><div class="bars" role="img" aria-label="Inkomsten en uitgaven per maand">${bars}</div></div>
   <span class="h3" style="font-size:18px">Gespaard in ${y}</span><div class="tiles">${gs}</div></div>`;
 }
@@ -791,7 +832,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 11 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 12 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -825,7 +866,8 @@ function sheetAdd(kind) {
   ${fields}
   <div class="grid2"><label class="fld">Datum<input id="f-date" type="date" value="${defaultDate()}"></label><label class="fld">Notitie<input id="f-note" placeholder="optioneel"></label></div>
   <button class="btn" data-a="addsave">Opslaan</button>
-  <button class="btn2" data-a="pdf" style="display:flex;align-items:center;justify-content:center;gap:8px">${svg('receipt', 18)} Bankuittreksel inlezen (PDF)</button>`, { kind });
+  <button class="btn2" data-a="pdf" style="display:flex;align-items:center;justify-content:center;gap:8px">${svg('receipt', 18)} Bankuittreksel inlezen (PDF)</button>
+  ${lastLogHint()}`, { kind });
   setTimeout(() => document.getElementById('f-amt')?.focus(), 80);
 }
 function doAdd() {
@@ -920,13 +962,14 @@ function pdfLines(items) {
 }
 const normIban = s => String(s || '').replace(/\s+/g, '').toUpperCase();
 function crelanParse(pages) {
-  const out = []; let year = null, prevMonth = null, account = '', cur = null;
+  const out = []; let year = null, prevMonth = null, account = '', stmt = '', cur = null;
   const all = pages.map(pdfLines);
   // Rekeningnummer en startjaar
   for (const rows of all) for (const r of rows) {
     const t = r.items.map(i => i.s).join(' ');
     if (!account) { const m = t.match(/\b(BE\d{2}(?: \d{4}){3})\b/); if (m && !/^(Van|Naar)\b/.test(t)) account = normIban(m[1]); }
     if (year == null) { const m = t.match(/Vorig saldo op \d\d\/(\d\d)\/(\d{4})/); if (m) { year = +m[2]; prevMonth = +m[1]; } }
+    if (!stmt) { const m = t.match(/Uittreksels?:\s*(\d+\/\d{4}(?:\s*-\s*\d+\/\d{4})?)/); if (m) stmt = m[1].replace(/\s+/g, ''); }
   }
   if (year == null) for (const rows of all) for (const r of rows) { const m = r.items.map(i => i.s).join(' ').match(/Uittreksels:\s*\d+\/(\d{4})/); if (m && year == null) year = +m[1]; }
   if (year == null) year = new Date().getFullYear();
@@ -960,7 +1003,7 @@ function crelanParse(pages) {
     }
     finish();
   }
-  return { account, items: out.map(t => crelanDetail(t, account)) };
+  return { account, stmt, items: out.map(t => crelanDetail(t, account)) };
 }
 function crelanDetail(t, account) {
   const k = t.kind.toLowerCase(); const L = t.lines.filter(l => l.trim());
@@ -999,10 +1042,30 @@ const bank = () => (S.bank = S.bank || { rules: [], seen: {}, pending: null });
 const bMonth = it => it.date.slice(0, 7);
 const words = s => String(s || '').toLowerCase().split(/[^a-zà-ÿ0-9]+/).filter(w => w.length >= 4 && !BSTOP.has(w) && !/^\d+$/.test(w));
 const bText = it => (it.name + ' ' + it.memo).toLowerCase();
+/* Een regel kan een voorwaarde hebben: trefwoorden uit de mededeling (allemaal aanwezig) en/of een exact bedrag */
+const ruleHits = (r, it) => (!r.memo || r.memo.split(/\s+/).filter(Boolean).every(w => bText(it).includes(w))) && (r.amount == null || Math.abs(Math.abs(it.amount) - r.amount) < 0.005);
+const ruleScore = r => (r.memo ? 2 : 0) + (r.amount != null ? 1 : 0);
 function findRule(it) {
-  const rs = bank().rules.filter(r => r.key === it.key);
-  const t = bText(it);
-  return rs.find(r => r.memo && t.includes(r.memo)) || rs.find(r => !r.memo) || null;
+  let best = null;
+  for (const r of bank().rules) if (r.key === it.key && ruleHits(r, it) && (!best || ruleScore(r) > ruleScore(best))) best = r;
+  return best;
+}
+const KWMAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december', 'sept'];
+const KWSTOP = new Set(['kenmerk', 'referte', 'terminal', 'mededeling', 'van', 'voor', 'met', 'uw', 'rek', 'het', 'een', 'de']);
+function suggestKw(memo) {
+  const ws = String(memo || '').toLowerCase().replace(/\+\+\+[^+]*\+\+\+/g, ' ').split(/[^a-zà-ÿ]+/).filter(w => w.length >= 3 && !KWSTOP.has(w) && !KWMAANDEN.includes(w));
+  return ws.slice(0, 2).join(' ');
+}
+const normKw = s => String(s || '').toLowerCase().replace(/[^a-zà-ÿ0-9\/+.-]+/g, ' ').replace(/\s+/g, ' ').trim();
+const condLabel = r => [r.memo ? `mededeling bevat „${r.memo}”` : '', r.amount != null ? 'bedrag ' + fmt(r.amount) : ''].filter(Boolean).join(' · ');
+/* Uittreksels: welke periode werd al ingelezen */
+function isoWeek(ds) { const d = new Date(ds + 'T12:00:00'); const t = new Date(d); t.setDate(d.getDate() + 3 - (d.getDay() + 6) % 7); const w1 = new Date(t.getFullYear(), 0, 4); return 1 + Math.round(((t - w1) / 864e5 - 3 + (w1.getDay() + 6) % 7) / 7); }
+const logPeriod = l => `${dLabel(l.from)}${l.from.slice(0, 4) !== l.to.slice(0, 4) ? ' ' + l.from.slice(0, 4) : ''} – ${dLabel(l.to)} ${l.to.slice(0, 4)} (week ${isoWeek(l.from)} – ${isoWeek(l.to)})`;
+function lastLog() { const l = (bank().log || []).slice().sort((a, c) => a.to < c.to ? -1 : 1); return l[l.length - 1] || null; }
+function lastLogHint() {
+  const l = lastLog(); if (!l) return '';
+  const nx = new Date(l.to + 'T12:00:00'); nx.setDate(nx.getDate() + 1); const n = nx.toISOString().slice(0, 10);
+  return `<span class="hint">Laatst ingelezen${l.stmt ? ' (uittreksel ' + esc(l.stmt) + ')' : ''}: <b>${logPeriod(l)}</b>. Het volgende uittreksel begint vanaf <b>${dLabel(n)} ${n.slice(0, 4)}</b> (week ${isoWeek(n)}).</span>`;
 }
 function fixedGuess(it, used) {
   if (it.amount >= 0) return null;
@@ -1129,11 +1192,14 @@ function pdfImport() {
       const b = bank(); const old = b.pending ? b.pending.items.filter(i => !b.seen[i.hash]) : [];
       const have = new Set(old.map(i => i.hash));
       const items = [...old, ...r.items.filter(i => !have.has(i.hash))].sort((a, c) => a.date < c.date ? -1 : a.date > c.date ? 1 : a.nr - c.nr);
-      b.pending = { account: r.account, items };
+      const ds = r.items.map(i => i.book).sort();
+      const lg = { id: uid(), at: todayStr(), account: r.account, stmt: r.stmt || '', from: ds[0], to: ds[ds.length - 1], n: r.items.length };
+      b.log = (b.log || []).filter(x => !(x.account === lg.account && x.from === lg.from && x.to === lg.to)); b.log.push(lg); if (b.log.length > 36) b.log = b.log.slice(-36);
+      b.pending = { account: r.account, items, logIds: [...((b.pending && b.pending.logIds) || []), lg.id] };
       classify();
       const dups = b.pending.items.filter(i => i.st === 'dup').length;
       b.pending.items = b.pending.items.filter(i => i.st !== 'dup');
-      if (!b.pending.items.length) { b.pending = null; save(); render(); alert('Alle bewegingen van dit uittreksel waren al eerder ingelezen. Er is niets nieuws.'); return; }
+      if (!b.pending.items.length) { b.pending = null; save(); render(); alert(`Alle bewegingen van dit uittreksel (${logPeriod(lg)}) waren al eerder ingelezen. Er is niets nieuws.`); return; }
       save(); ui.tab = 'bank'; ui.bFilter = null; window.scrollTo(0, 0); render();
       toast(`${r.items.length} bewegingen gelezen` + (dups ? ` · ${dups} al eerder ingelezen` : ''));
     } catch (e) { alert('Dit bestand kan niet gelezen worden: ' + (e && e.message || e)); }
@@ -1187,21 +1253,38 @@ function sheetBankItem(i) {
   } else {
     f = `<span class="hint">Deze beweging telt niet mee als inkomst, uitgave of spaarbedrag. Handig voor overschrijvingen tussen je eigen rekeningen.</span>`;
   }
-  const memoW = it.memo && it.memo.length <= 40 ? it.memo.toLowerCase().trim() : '';
-  const rem = sheetState && sheetState.i === i && sheetState.rem ? sheetState.rem : (kind === 'savings' ? 'all' : (r && r.memo ? 'memo' : 'all'));
+  const cond = r && (r.memo || r.amount != null);
+  const rem = sheetState && sheetState.i === i && sheetState.rem ? sheetState.rem : (kind === 'savings' ? 'all' : (cond ? 'cond' : 'all'));
+  const kw = cond ? r.memo : suggestKw(it.memo), useAmt = cond ? r.amount != null : !kw;
+  const same = bank().pending.items.filter(x => x.key === it.key).length;
   openSheet(`<div class="line"><span class="h2" style="overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</span><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="close" aria-label="Sluiten">${svg('x', 20)}</button></div>
   <div class="card" style="background:var(--bg);gap:4px"><div class="line"><span>${dLabel(it.date)} ${it.date.slice(0, 4)}</span><span class="val" style="font-size:20px">${A(it.amount, neg ? '− ' : '+ ')}</span></div>
   <span class="ds">${esc(it.kind)}${it.iban ? ' · ' + esc(it.iban) : ''}</span>${it.memo ? `<span class="ds">Mededeling: ${esc(it.memo)}</span>` : ''}${it.why ? `<span class="ds"><b>${esc(it.why)}</b></span>` : ''}</div>
   <div class="seg" style="grid-template-columns:repeat(5,1fr)">${seg}</div>
   ${f}
-  ${kind === 'savings' ? `<span class="hint">De app onthoudt <b>${esc(it.name)}</b> als spaarrekening. Je kunt dat wissen in ⚙️ Instellingen.</span>` : `<div class="fld">Onthouden<div class="seg" style="grid-template-columns:${memoW ? '1fr 1fr 1fr' : '1fr 1fr'}"><button class="${rem === 'all' ? 'on' : ''}" data-a="brem" data-v="all">Altijd</button>${memoW ? `<button class="${rem === 'memo' ? 'on' : ''}" data-a="brem" data-v="memo">Met deze mededeling</button>` : ''}<button class="${rem === 'once' ? 'on' : ''}" data-a="brem" data-v="once">Alleen nu</button></div></div>
-  <span class="hint" id="b-remhint">${remHint(it, rem)}</span>`}
+  ${kind === 'savings' ? `<span class="hint">De app onthoudt <b>${esc(it.name)}</b> als spaarrekening. Je kunt dat wissen in ⚙️ Instellingen.</span>` : `<div class="fld">Onthouden${same > 1 ? ` <span class="ds">(${same} bewegingen met ${esc(it.name)} in deze lijst)</span>` : ''}<div class="seg" style="grid-template-columns:1fr 1fr 1fr"><button class="${rem === 'all' ? 'on' : ''}" data-a="brem" data-v="all">Altijd</button><button class="${rem === 'cond' ? 'on' : ''}" data-a="brem" data-v="cond">Met voorwaarde</button><button class="${rem === 'once' ? 'on' : ''}" data-a="brem" data-v="once">Alleen nu</button></div></div>
+  <div id="b-cond" class="card" style="background:var(--bg);gap:10px;${rem === 'cond' ? '' : 'display:none'}">
+    <label class="fld">Mededeling bevat<input id="f-kw" value="${esc(kw)}" placeholder="bv. loon, bakker, salaris" data-in="bcond" autocomplete="off"></label>
+    <label class="line" style="justify-content:flex-start;gap:10px;font-weight:700"><input type="checkbox" id="f-amt" ${useAmt ? 'checked' : ''} data-ch="bcond" style="width:22px;height:22px;accent-color:var(--vio)"> Alleen bij een bedrag van ${fmt(Math.abs(it.amount))}</label>
+    <span class="hint">Laat datums en nummers weg die elke keer veranderen. Bij meerdere woorden moeten ze allemaal in de mededeling staan.</span>
+  </div>
+  <span class="hint" id="b-remhint">${remHint(it, rem, kw, useAmt)}</span>`}
   <button class="btn" data-a="bsave">Toewijzen</button>
   ${it.st !== 'todo' && it.st !== 'dup' ? '<button class="btn2" data-a="bunset">Terug naar „Toe te wijzen”</button>' : ''}`,
     { i, kind, rem, pots: (kind === 'savings' ? (rs ? rs.pots : (t.potId ? [t.potId] : [])) : []).slice(), fixed: (rs ? rs.fixed : []).slice() });
 }
-function remHint(it, rem) {
-  return rem === 'all' ? `Elke beweging ${it.amount < 0 ? 'naar' : 'van'} <b>${esc(it.name)}</b> wordt voortaan zo toegewezen.` : rem === 'memo' ? `Alleen bewegingen met <b>${esc(it.name)}</b> waarvan de mededeling „${esc(it.memo)}” bevat.` : 'Alleen deze beweging. De app onthoudt niets.';
+function remHint(it, rem, kw, useAmt) {
+  if (rem === 'all') return `Elke beweging ${it.amount < 0 ? 'naar' : 'van'} <b>${esc(it.name)}</b> wordt voortaan zo toegewezen.`;
+  if (rem === 'once') return 'Alleen deze beweging. De app onthoudt niets.';
+  const r = { memo: normKw(kw), amount: useAmt ? r2(Math.abs(it.amount)) : null };
+  if (!r.memo && r.amount == null) return '<b>Vul een trefwoord in of vink het bedrag aan.</b>';
+  const l = bank().pending.items.filter(x => x.key === it.key), n = l.filter(x => ruleHits(r, x)).length;
+  const c = [r.memo ? `de mededeling „${esc(r.memo)}” bevat` : '', r.amount != null ? `het bedrag ${fmt(r.amount)} is` : ''].filter(Boolean).join(' en ');
+  return `Alleen bewegingen met <b>${esc(it.name)}</b> waarvan ${c}. In deze lijst geldt dat voor <b>${n} van de ${l.length}</b>.`;
+}
+function bCondUpdate() {
+  const st = sheetState; if (!st) return; const it = bank().pending.items[st.i];
+  const h = document.getElementById('b-remhint'); if (h) h.innerHTML = remHint(it, st.rem, val('f-kw'), document.getElementById('f-amt')?.checked);
 }
 function bankSaveItem() {
   const st = sheetState, it = bank().pending.items[st.i]; let tgt;
@@ -1210,11 +1293,13 @@ function bankSaveItem() {
   else if (st.kind === 'fixed') { const id = val('f-fix'); if (!id) { toast('Kies een vaste kost'); return; } tgt = { k: 'fixed', fixedId: id }; }
   else if (st.kind === 'savings') { if (!st.pots.length && !st.fixed.length) { toast('Duid minstens één pot of vaste kost aan'); return; } tgt = { k: 'savings', pots: st.pots, fixed: st.fixed }; }
   else tgt = { k: 'ignore' };
-  const b = bank(); const memoW = it.memo ? it.memo.toLowerCase().trim() : '';
+  const b = bank();
   if (st.kind === 'savings' || st.rem !== 'once') {
-    const memo = st.kind !== 'savings' && st.rem === 'memo' ? memoW : '';
-    b.rules = b.rules.filter(r => !(r.key === it.key && r.memo === memo));
-    const rule = { id: uid(), key: it.key, memo, label: it.name, tgt };
+    const cond = st.kind !== 'savings' && st.rem === 'cond';
+    const memo = cond ? normKw(val('f-kw')) : '', amount = cond && document.getElementById('f-amt')?.checked ? r2(Math.abs(it.amount)) : null;
+    if (cond && !memo && amount == null) { toast('Vul een trefwoord in of vink het bedrag aan'); return; }
+    b.rules = b.rules.filter(r => !(r.key === it.key && (r.memo || '') === memo && (r.amount ?? null) === amount));
+    const rule = { id: uid(), key: it.key, memo, amount, label: it.name, tgt };
     b.rules.push(rule); it.man = false;
   } else { it.man = true; it.st = 'man'; it.tgt = tgt; it.why = ''; }
   classify(); save(); closeSheet(); render();
@@ -1256,8 +1341,10 @@ function bankSettings() {
   <span class="hint">Lees een uittreksel van Crelan in als PDF. Het bestand wordt alleen op dit toestel gelezen en nergens naartoe gestuurd.</span>
   ${b.pending ? `<button class="btn" data-a="tab" data-v="bank">Verder met het uittreksel (${b.pending.items.filter(i => i.st === 'todo').length} toe te wijzen)</button>` : ''}
   <button class="${b.pending ? 'btn2' : 'btn'}" data-a="pdf">Uittreksel inlezen (PDF)</button>
+  ${lastLogHint()}
+  ${(b.log || []).length > 1 ? `<span class="h3" style="font-size:15px">Ingelezen uittreksels</span>${b.log.slice().sort((a, c) => a.to < c.to ? 1 : -1).slice(0, 8).map(l => `<div class="line"><span>${l.stmt ? esc(l.stmt) + ' · ' : ''}${logPeriod(l)}</span><span class="ds">${l.n}</span></div>`).join('')}` : ''}
   ${rs.length ? `<span class="h3" style="font-size:15px">Onthouden toewijzingen (${rs.length})</span>
-  ${rs.map(r => `<div class="line" style="align-items:flex-start"><span style="min-width:0">${esc(r.label)}${r.memo ? `<span class="ds"> · mededeling „${esc(r.memo)}”</span>` : ''}<br><span class="ds">${esc(ruleLabel(r))}</span></span><button class="mini red" data-a="ruledel" data-v="${r.id}">Wis</button></div>`).join('')}` : ''}
+  ${rs.map(r => `<div class="line" style="align-items:flex-start"><span style="min-width:0">${esc(r.label)}${r.memo || r.amount != null ? `<span class="ds"> · ${esc(condLabel(r))}</span>` : ''}<br><span class="ds">${esc(ruleLabel(r))}</span></span><button class="mini red" data-a="ruledel" data-v="${r.id}">Wis</button></div>`).join('')}` : ''}
   ${Object.keys(b.seen).length ? `<button class="btn2" data-a="seenclear">Ingelezen bewegingen vergeten (${Object.keys(b.seen).length})</button><span class="hint">De app onthoudt welke bewegingen al geboekt zijn, zodat ze niet dubbel geteld worden als je een uittreksel opnieuw inleest.</span>` : ''}</div>`;
 }
 
@@ -1283,12 +1370,14 @@ const actions = {
   bfilter: v => { ui.bFilter = v; render(); },
   bitem: v => sheetBankItem(+v),
   bkind: v => { sheetState.kind = v; sheetBankItem(sheetState.i); },
-  brem: (v, el) => { sheetState.rem = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); const h = document.getElementById('b-remhint'); if (h) h.innerHTML = remHint(bank().pending.items[sheetState.i], v); },
+  brem: (v, el) => { sheetState.rem = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); const c = document.getElementById('b-cond'); if (c) c.style.display = v === 'cond' ? '' : 'none'; bCondUpdate(); if (v === 'cond') { const k = document.getElementById('f-kw'); if (k && !k.value) k.focus(); } },
+  bcondin: bCondUpdate,
+  pct: v => { S.settings.pct = v === '1'; save(); render(); },
   btog: (v, el) => { const l = sheetState[el.dataset.g]; const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); el.classList.toggle('on', i < 0); },
   bsave: bankSaveItem,
   bunset: () => { const it = bank().pending.items[sheetState.i]; Object.assign(it, { man: true, st: 'todo', tgt: null, why: '' }); classify(); save(); closeSheet(); render(); },
   bbook: bankBook,
-  bcancel: () => { if (!confirm('Dit uittreksel annuleren? Wat nog niet geboekt is, wordt niet bewaard. Onthouden toewijzingen blijven staan.')) return; bank().pending = null; save(); ui.tab = 'start'; render(); },
+  bcancel: () => { if (!confirm('Dit uittreksel annuleren? Wat nog niet geboekt is, wordt niet bewaard. Onthouden toewijzingen blijven staan.')) return; const pd = bank().pending; bank().log = (bank().log || []).filter(l => !(pd.logIds || []).includes(l.id)); bank().pending = null; save(); ui.tab = 'start'; render(); },
   ruledel: v => { const r = bank().rules.find(x => x.id === v); if (!r || !confirm(`Toewijzing voor "${r.label}" vergeten?`)) return; bank().rules = bank().rules.filter(x => x !== r); classify(); save(); render(); },
   seenclear: () => { if (!confirm('De lijst van ingelezen bewegingen wissen? Lees je daarna een oud uittreksel opnieuw in, dan kunnen bewegingen dubbel geboekt worden.')) return; bank().seen = {}; save(); render(); },
   htab: v => { ui.hTab = v; render(); },
@@ -1366,6 +1455,7 @@ const actions = {
 function onChange(el) {
   const k = el.dataset.ch;
   if (k === 'catsel') { const c = cat(el.value); const s = document.getElementById('f-post'); if (s) s.innerHTML = (c?.posts || []).map(p => `<option>${esc(p)}</option>`).join('') + '<option value="">(geen)</option>'; }
+  if (k === 'bcond') bCondUpdate();
   if (k === 'spaardag') { const d = Math.min(28, Math.max(1, +el.value || 2)); S.settings.spaarDag = d; save(); runAutoSave(); }
 }
 document.addEventListener('click', e => {
@@ -1373,6 +1463,7 @@ document.addEventListener('click', e => {
   const fn = actions[el.dataset.a]; if (fn) { e.preventDefault(); fn(el.dataset.v, el); }
 });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.ch) onChange(e.target); });
+document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.in === 'bcond') bCondUpdate(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S && runAutoSave()) render(); });
 
 /* ================= Start ================= */
