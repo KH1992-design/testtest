@@ -425,9 +425,9 @@ function saveLocal(f) {
 function canShareFile(f) { try { return !!(navigator.canShare && navigator.canShare({ files: [new File([f.blob], f.name, { type: f.type })] })); } catch (e) { return false; } }
 async function shareFile(f) { try { await navigator.share({ files: [new File([f.blob], f.name, { type: f.type })], title: f.name }); return true; } catch (e) { return false; } }
 let pendingFile = null;
-function sheetExport(f, isBackup) {
+function sheetExport(f, isBackup, intro) {
   pendingFile = { f, isBackup };
-  openSheet(`<span class="h2">${isBackup ? 'Back-up maken' : 'Exporteren naar Excel'}</span>
+  openSheet(`<span class="h2">${isBackup ? 'Back-up maken' : 'Exporteren naar Excel'}</span>${intro ? `<span class="hint">${intro}</span>` : ''}
   <span class="hint">Bestand: <b>${esc(f.name)}</b></span>
   <button class="btn" data-a="expsave">Opslaan op deze telefoon</button>
   <span class="hint">Komt in je map <b>Downloads</b>. Je vindt het terug in de app <b>Bestanden</b> (of <b>Mijn bestanden</b>) → <b>Downloads</b>.</span>
@@ -442,8 +442,18 @@ async function doExport(how) {
   closeSheet(); pendingFile = null;
   toast(how === 'share' ? 'Gedeeld' : 'Opgeslagen in Downloads'); render();
 }
-function makeBackup() {
-  sheetExport(fileFor(`budgetplanner-backup-${todayStr()}.json`, JSON.stringify(S, null, 1), 'application/json'), true);
+function makeBackup(intro) {
+  sheetExport(fileFor(`budgetplanner-backup-${todayStr()}.json`, JSON.stringify(S, null, 1), 'application/json'), true, typeof intro === 'string' ? intro : '');
+}
+/* v23: de eerste keer dat de app in een nieuwe maand opent, verschijnt het back-upvenster (één keer per maand) */
+function monthlyBackupPrompt() {
+  if (!S) return;
+  const m = curMonth();
+  if (S.settings.backupAsked === m) return;
+  if (document.getElementById('sheet').classList.contains('open')) return;
+  S.settings.backupAsked = m; save();
+  if (S.settings.lastBackup && S.settings.lastBackup.slice(0, 7) === m) return;
+  makeBackup(`<b>Nieuwe maand: tijd voor je maandelijkse back-up.</b> Tik op een van de knoppen om het bestand te bewaren. Sluit je dit venster, dan vraagt de app het pas volgende maand opnieuw (de melding op het startscherm blijft wel staan als je back-up ouder is dan een maand).`);
 }
 function makeCsv() {
   const rows = [['Datum', 'Soort', 'Categorie', 'Post / pot', 'Bedrag', 'Notitie']];
@@ -549,8 +559,11 @@ function viewStart() {
   <button class="eye" data-a="hide" aria-label="${S.settings.hide ? 'Bedragen tonen' : 'Bedragen verbergen'}">${svg(S.settings.hide ? 'eyeoff' : 'eye', 22)}</button>
   <div style="display:flex;flex-direction:column;gap:6px;position:relative"><span style="font-size:14px;font-weight:700">Over in ${mName(m)}</span><span class="big">${A(t.over, t.over < 0 ? '− ' : '')}</span></div>
   <div class="tiles"><div class="tile"><span>Inkomsten</span><span>${A(t.ink)}</span></div><div class="tile"><span>Uitgaven</span><span>${A(t.uit)}</span></div><div class="tile"><span>Gespaard</span><span>${A(t.sp, t.sp < 0 ? '− ' : '')}</span></div></div>
-  ${t.ink > 0 ? `<div style="display:flex;flex-direction:column;gap:6px;position:relative"><div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:rgba(255,255,255,.25)" aria-hidden="true"><div style="width:${Math.max(0, Math.min(100, t.sp / t.ink * 100))}%;background:#F7B7D6"></div><div style="width:${Math.max(0, Math.min(100, (t.ink - t.sp) / t.ink * 100))}%;background:#fff"></div></div>
-  <div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;font-weight:700"><span><i class="dot" style="background:#F7B7D6"></i> Gespaard${incPc(t.sp, t.ink)}</span><span><i class="dot" style="background:#fff"></i> Beschikbaar voor kosten${incPc(t.ink - t.sp, t.ink)}</span></div></div>` : ''}</div>
+  ${t.ink > 0 ? (() => { const fx = r2(txIn(m).filter(x => x.type === 'expense' && x.fixedId).reduce((a, x) => a + x.amount, 0)), vr = r2(t.uit - fx), rest = r2(t.ink - t.uit - t.sp);
+    const base = Math.max(t.ink, t.uit + Math.max(0, t.sp)), w = v => Math.max(0, v) / base * 100;
+    const parts = [['Gespaard', t.sp, '#F7B7D6'], ['Vaste kosten', fx, '#B3261E'], ['Variabele kosten', vr, '#FF6B5A'], [rest < 0 ? 'Tekort' : 'Resterend', rest, '#fff']];
+    return `<div style="display:flex;flex-direction:column;gap:8px;position:relative"><div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:rgba(255,255,255,.25)" aria-hidden="true">${parts.slice(0, 3).map(p => `<div style="width:${w(p[1])}%;background:${p[2]}"></div>`).join('')}<div style="width:${w(rest)}%;background:#fff"></div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:13px;font-weight:700">${parts.map(p => `<span style="white-space:nowrap"><i class="dot" style="background:${p[2]};${p[2] === '#B3261E' ? 'box-shadow:0 0 0 1.5px rgba(255,255,255,.7)' : ''}"></i> ${p[0]}${incPc(p[1], t.ink)}</span>`).join('')}</div></div>`; })() : ''}</div>
   <button class="card" data-a="tab" data-v="kosten" style="border:0;text-align:left">
   <div class="line"><span class="h3">Vaste kosten</span><span style="color:var(--vio);font-weight:800;font-size:13px">${fp.nPaid} van ${fp.n} betaald ›</span></div>
   <div class="bar"><div style="width:${pct}%"></div></div>
@@ -601,7 +614,7 @@ function costSummary(m) {
   const variabel = other.reduce((a, t) => a + t.amount, 0);
   let sparen = 0;
   for (const p of S.pots) if (p.monthly > 0 && !(p.firstMonth && m < p.firstMonth)) { const t = S.tx.find(x => x.type === 'save' && x.auto && x.potId === p.id && x.month === m); if (t) sparen += t.amount; else if (!(S.skips[m] || []).includes(p.id)) sparen += p.monthly; }
-  return { vast: r2(vast), paid: r2(paid), n, nPaid, unknown, variabel: r2(variabel), nVar: other.length, totaal: r2(vast + variabel), avg: r2(avg), sparen: r2(sparen) };
+  return { vast: r2(paid), plan: r2(vast), paid: r2(paid), n, nPaid, unknown, variabel: r2(variabel), nVar: other.length, totaal: r2(paid + variabel), avg: r2(avg), sparen: r2(sparen) };
 }
 function costCard(m) {
   const c = costSummary(m); const pv = c.totaal > 0 ? Math.max(0, Math.min(100, Math.round(c.vast / c.totaal * 100))) : 0;
@@ -610,7 +623,7 @@ function costCard(m) {
   <div class="line"><span class="h3">Kosten in ${mName(m)}</span><span class="f" style="font-size:22px">${A(c.totaal)}</span></div>
   ${pctToggle()}
   <div class="bar" style="display:flex;background:${tint('#FF6B5A', .35)}"><div style="width:${pv}%;background:#B3261E;border-radius:0"></div><div style="width:${100 - pv}%;background:#FF6B5A;border-radius:0"></div></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${tile('vast', '#B3261E', 'Vaste kosten', c.vast, `${c.nPaid} van ${c.n} betaald${c.unknown ? ' · ' + c.unknown + '× bedrag?' : ''}`)}${tile('andere', '#E0533F', 'Variabele kosten', c.variabel, `${c.nVar} uitgave${c.nVar === 1 ? '' : 'n'}`)}</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${tile('vast', '#B3261E', 'Vaste kosten', c.vast, `${c.nPaid} van ${c.n} betaald${c.plan - c.paid > 0.005 ? ' · nog ' + A(c.plan - c.paid) + ' te betalen' : ''}${c.unknown ? ' · ' + c.unknown + '× bedrag?' : ''}`)}${tile('andere', '#E0533F', 'Variabele kosten', c.variabel, `${c.nVar} uitgave${c.nVar === 1 ? '' : 'n'}`)}</div>
   <span class="hint">Vaste kosten gemiddeld per maand: <b>${A(c.avg)}</b> (kosten per trimester of per jaar gespreid over de maanden). Spaaropdrachten (${A(c.sparen)}) tellen niet mee als kost.${S.settings.pct ? ' Percentages: aandeel van de totale kosten.' : ''}</span></div>`;
 }
 function viewKosten() {
@@ -939,7 +952,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 21 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 23 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -1580,13 +1593,14 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.ch) onChange(e.target); });
 document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.in === 'bcond') bCondUpdate(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S && runAutoSave()) render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden || !S) return; if (runAutoSave()) render(); monthlyBackupPrompt(); });
 
 /* ================= Start ================= */
 (async () => {
   S = await loadAsync();
   if (S) runAutoSave();
   render();
+  setTimeout(monthlyBackupPrompt, 600);
 })();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
