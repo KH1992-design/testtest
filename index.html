@@ -553,7 +553,7 @@ function viewStart() {
   <div class="row-btns"><button class="ibtn" data-a="month" data-v="-1" aria-label="Vorige maand">${svg('left', 18)}</button><button class="ibtn" data-a="month" data-v="1" aria-label="Volgende maand">${svg('right', 18)}</button><button class="ibtn" data-a="tab" data-v="instellingen" aria-label="Instellingen en back-up">${svg('gear', 20)}</button></div></div>
   ${installBanner()}
   ${oud ? `<button class="banner" data-a="backup" style="border:0;text-align:left">${svg('down', 20)}<span>${lb ? 'Je laatste back-up is meer dan een maand oud.' : 'Je hebt nog geen back-up gemaakt.'} Tik om er nu een te maken.</span></button>` : ''}
-  ${S.bank && S.bank.pending ? `<button class="banner" data-a="tab" data-v="bank" style="border:0;text-align:left;background:#FFE3DF">${svg('receipt', 20)}<span>Bankuittreksel: ${S.bank.pending.items.filter(i => i.st === 'todo').length} bewegingen nog toe te wijzen. Tik om verder te gaan.</span></button>` : ''}
+  ${S.bank && S.bank.pending ? `<button class="banner" data-a="tab" data-v="bank" style="border:0;text-align:left;background:#FFE3DF">${svg('receipt', 20)}<span>Bankuittreksel: ${S.bank.pending.items.length} bewegingen staan nog in de lijst. Tik om verder te gaan.</span></button>` : ''}
   <div class="hero" style="background:#5B4BDB">
   <div class="deco" style="width:150px;height:150px;background:rgba(255,255,255,.10);right:-40px;top:-50px"></div>
   <button class="eye" data-a="hide" aria-label="${S.settings.hide ? 'Bedragen tonen' : 'Bedragen verbergen'}">${svg(S.settings.hide ? 'eyeoff' : 'eye', 22)}</button>
@@ -931,28 +931,37 @@ function viewJaar(seg) {
 
 function viewSettings() {
   const lb = S.settings.lastBackup;
+  const SEC = {
+    cats: ['Categorieën en posten', 'tag', '#5B4BDB', () => `  <div class="card"><span class="h3">Categorieën en posten</span>
+  ${S.categories.map(c => `<div style="display:flex;flex-direction:column;gap:6px;padding:6px 0;border-top:1px solid var(--lav)"><div class="line"><span><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</span><span class="row-btns"><button class="mini" data-a="catren" data-v="${c.id}">Hernoem</button><button class="mini red" data-a="catdel" data-v="${c.id}">Wis</button></span></div>
+  <div class="chips" style="flex-wrap:wrap">${c.posts.map((p, i) => `<button class="chip" data-a="postdel" data-v="${c.id}" data-i="${i}">${esc(p)} ✕</button>`).join('')}<button class="chip on" data-a="postadd" data-v="${c.id}">+ post</button></div></div>`).join('')}
+  <button class="btn2" data-a="catadd">+ Nieuwe categorie</button></div>
+`, `${S.categories.length} categorieën · ${S.categories.reduce((a, c) => a + c.posts.length, 0)} posten`],
+    fixed: ['Vaste kosten', 'receipt', '#B3261E', () => `  <div class="card"><span class="h3">Vaste kosten</span>
+  ${S.fixed.map(f => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="fedit" data-v="${f.id}"><span>${esc(f.name)}<span class="ds"> · ${FREQ[f.freq]}${f.end ? ' · gestopt na ' + mLabel(f.end) : ''}</span></span><span class="val">${amountFor(f, curMonth()) == null ? '–' : A(amountFor(f, curMonth()))} ›</span></button>`).join('')}
+  <button class="btn2" data-a="fnew">+ Nieuwe vaste kost</button></div>
+`, `${S.fixed.filter(f => !f.end).length} actief${S.fixed.some(f => f.end) ? ' · ' + S.fixed.filter(f => f.end).length + ' gestopt' : ''}`],
+    inc: ['Inkomstenposten', 'up', '#2E9E5B', () => `  <div class="card"><span class="h3">Inkomstenposten</span>
+  ${S.incomePosts.map(p => `<div class="line"><span>${esc(p.name)}<span class="ds"> · ${p.amount ? 'verwacht ' + fmt(p.amount) : 'geen vast bedrag'}</span></span><span class="row-btns"><button class="mini" data-a="incedit" data-v="${p.id}">Wijzig</button><button class="mini red" data-a="incdel" data-v="${p.id}">Wis</button></span></div>`).join('')}
+  <button class="btn2" data-a="incadd">+ Nieuwe inkomstenpost</button></div>
+`, `${S.incomePosts.length} posten`],
+    pots: ['Spaarpotten', 'coin', '#C93A80', () => `  <div class="card"><span class="h3">Spaarpotten</span>${S.pots.map(p => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="pot" data-v="${p.id}"><span>${esc(p.name)}<span class="ds"> · ${potLabel(p)}</span></span><span class="val">${A(potBalance(p))} ›</span></button>`).join('')}<button class="btn2" data-a="potnew">+ Nieuwe pot</button></div>
+`, `${S.pots.length} potten`],
+    bank: ['Bankuittreksels', 'bank', '#E8900C', () => bankSettings(), `${bank().pending ? bank().pending.items.length + ' bewegingen in de lijst · ' : ''}${bank().rules.length} onthouden toewijzingen`]
+  };
+  if (ui.sTab && SEC[ui.sTab]) { const [t, , , f] = SEC[ui.sTab];
+    return `<div class="wrap set"><div class="head"><button class="ibtn" data-a="stab" data-v="" aria-label="Terug">${svg('left', 20)}</button><span class="h1" style="font-size:24px;text-align:center">${t}</span><span style="width:44px"></span></div>${f()}</div>`; }
   return `<div class="wrap set">
   <div class="head"><button class="ibtn" data-a="tab" data-v="start" aria-label="Terug">${svg('left', 20)}</button><span class="h1">Instellingen</span><span style="width:44px"></span></div>
   <div class="card"><span class="h3">Back-up</span><span class="hint">Laatste back-up: ${lb ? dLabel(lb) + ' ' + lb.slice(0, 4) : 'nog nooit'}. Bewaar het bestand op een veilige plek (bv. Google Drive).</span>
   <button class="btn" data-a="backup">Back-up maken</button>
   <div class="grid2"><button class="btn2" data-a="import" data-v="ask">Back-up terugzetten</button><button class="btn2" data-a="csv">Exporteren (Excel)</button></div></div>
-  ${bankSettings()}
-  <div class="card"><span class="h3">Categorieën en posten</span>
-  ${S.categories.map(c => `<div style="display:flex;flex-direction:column;gap:6px;padding:6px 0;border-top:1px solid var(--lav)"><div class="line"><span><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</span><span class="row-btns"><button class="mini" data-a="catren" data-v="${c.id}">Hernoem</button><button class="mini red" data-a="catdel" data-v="${c.id}">Wis</button></span></div>
-  <div class="chips" style="flex-wrap:wrap">${c.posts.map((p, i) => `<button class="chip" data-a="postdel" data-v="${c.id}" data-i="${i}">${esc(p)} ✕</button>`).join('')}<button class="chip on" data-a="postadd" data-v="${c.id}">+ post</button></div></div>`).join('')}
-  <button class="btn2" data-a="catadd">+ Nieuwe categorie</button></div>
-  <div class="card"><span class="h3">Vaste kosten</span>
-  ${S.fixed.map(f => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="fedit" data-v="${f.id}"><span>${esc(f.name)}<span class="ds"> · ${FREQ[f.freq]}${f.end ? ' · gestopt na ' + mLabel(f.end) : ''}</span></span><span class="val">${amountFor(f, curMonth()) == null ? '–' : A(amountFor(f, curMonth()))} ›</span></button>`).join('')}
-  <button class="btn2" data-a="fnew">+ Nieuwe vaste kost</button></div>
-  <div class="card"><span class="h3">Inkomstenposten</span>
-  ${S.incomePosts.map(p => `<div class="line"><span>${esc(p.name)}<span class="ds"> · ${p.amount ? 'verwacht ' + fmt(p.amount) : 'geen vast bedrag'}</span></span><span class="row-btns"><button class="mini" data-a="incedit" data-v="${p.id}">Wijzig</button><button class="mini red" data-a="incdel" data-v="${p.id}">Wis</button></span></div>`).join('')}
-  <button class="btn2" data-a="incadd">+ Nieuwe inkomstenpost</button></div>
-  <div class="card"><span class="h3">Spaarpotten</span>${S.pots.map(p => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="pot" data-v="${p.id}"><span>${esc(p.name)}<span class="ds"> · ${potLabel(p)}</span></span><span class="val">${A(potBalance(p))} ›</span></button>`).join('')}<button class="btn2" data-a="potnew">+ Nieuwe pot</button></div>
+  <div class="card" style="gap:6px"><span class="h3">Aanpassen</span><div class="list">${Object.entries(SEC).map(([k, [t, ic, col, , sub]]) => `<button class="item" data-a="stab" data-v="${k}">${iconBox(col, ic)}<div class="grow"><span class="nm">${t}</span><span class="ds">${sub}</span></div><span class="val" style="font-size:20px">›</span></button>`).join('')}</div></div>
   <div class="card"><span class="h3">Algemeen</span>
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 23 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 25 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -1197,6 +1206,15 @@ function fixedGuess(it, used) {
   const byAmt = open.filter(f => amountFor(f, m) === a);
   return byAmt[0] || null;
 }
+/* v24: overschrijving die past bij een automatische spaaropdracht (zelfde bedrag, liefst ook de naam) */
+function savingsGuess(it, usedPots) {
+  if (it.amount >= 0 || CARD_RE.test(it.kind) || !/doorlopend|overschrijving|domicili|instant|opdracht/i.test(it.kind)) return null;
+  const a = r2(-it.amount), m = bMonth(it), t = bText(it);
+  const open = S.pots.filter(p => p.monthly > 0 && !(p.firstMonth && m < p.firstMonth) && !usedPots.has(p.id + '|' + m) && Math.abs(p.monthly - a) < 0.005);
+  const byName = open.filter(p => words(p.name).some(w => t.includes(w)));
+  if (byName.length === 1) return byName[0];
+  return open.length === 1 && /doorlopend/i.test(it.kind) ? open[0] : null;
+}
 function incomeGuess(it) {
   if (it.amount <= 0) return null;
   const t = bText(it);
@@ -1216,20 +1234,21 @@ function resolveSavings(r, it, regDone) {
   if (!regDone.has(k) && exp > 0 && (Math.abs(amt - exp) < 0.005 || (amt > exp && /doorlopend/i.test(it.kind)))) {
     regDone.add(k);
     const extra = r2(amt - exp);
-    return { st: extra > 0 ? 'guess' : 'rule', tgt: { k: 'savings', fixed: fs.map(f => f.id), exp, extra: extra > 0 && p0 ? { potId: p0.id, amount: extra } : null }, why: extra > 0 ? `${fmt(extra)} meer dan verwacht (${fmt(exp)})` : '' };
+    return { st: extra > 0 ? 'guess' : 'rule', tgt: { k: 'savings', pots: ps.filter(p => p.monthly > 0 && !(p.firstMonth && m < p.firstMonth)).map(p => p.id), fixed: fs.map(f => f.id), exp, extra: extra > 0 && p0 ? { potId: p0.id, amount: extra } : null }, why: extra > 0 ? `${fmt(extra)} meer dan verwacht (${fmt(exp)})` : '' };
   }
   return p0 ? { st: 'guess', tgt: { k: 'deposit', potId: p0.id }, why: exp > 0 ? `Afwijkend bedrag (verwacht ${fmt(exp)}): extra storting?` : '' } : { st: 'guess', tgt: { k: 'ignore' } };
 }
 function classify() {
   const pd = bank().pending; if (!pd) return;
   const used = new Set(S.tx.filter(t => t.fixedId && t.bank).map(t => t.fixedId + '|' + t.month));
-  const linked = new Set(), regDone = new Set();
+  const linked = new Set(), regDone = new Set(), usedPots = new Set();
   for (const it of pd.items) {
     if (bank().seen[it.hash]) { it.st = 'dup'; it.tgt = null; it.why = 'Al eerder ingelezen'; continue; }
     if (!it.man) { it.st = 'todo'; it.tgt = null; it.why = ''; it.link = null;
       const r = findRule(it);
       if (r) { if (r.tgt.k === 'savings') Object.assign(it, resolveSavings(r, it, regDone)); else { it.st = 'rule'; it.tgt = { ...r.tgt }; } }
-      else { const f = fixedGuess(it, used); if (f) { it.st = 'guess'; it.tgt = { k: 'fixed', fixedId: f.id }; }
+      else { const f = fixedGuess(it, used); const sp = null; /* v25: spaaropdrachten alleen via een eigen toewijzing */ if (f) { it.st = 'guess'; it.tgt = { k: 'fixed', fixedId: f.id }; }
+        else if (sp) { it.st = 'guess'; it.tgt = { k: 'savings', pots: [sp.id], fixed: [], exp: sp.monthly, extra: null, solo: true }; it.why = 'Past bij de spaaropdracht ' + sp.name; }
         else { const p = incomeGuess(it); if (p) { it.st = 'guess'; it.tgt = { k: 'income', incomeId: p.id, post: p.name }; }
           else { const g = shopGuess(it); if (g) { it.st = 'guess'; it.tgt = g; } } } }
     } else if (it.tgt && it.tgt.k === 'savings') { const r = bank().rules.find(x => x.id === it.ruleId); if (r) Object.assign(it, resolveSavings(r, it, regDone)); }
@@ -1241,7 +1260,7 @@ function classify() {
       if (used.has(k)) { const f = fixedById(it.tgt.fixedId); it.tgt = { k: 'expense', catId: f?.catId, post: f?.name || '' }; it.st = 'guess'; it.why = 'Vaste kost was deze maand al betaald'; }
       else used.add(k);
     }
-    if (it.tgt && it.tgt.k === 'savings') for (const fid of it.tgt.fixed) used.add(fid + '|' + bMonth(it));
+    if (it.tgt && it.tgt.k === 'savings') { for (const fid of it.tgt.fixed) used.add(fid + '|' + bMonth(it)); for (const pid of it.tgt.pots || []) usedPots.add(pid + '|' + bMonth(it)); }
     // Al met de hand ingevoerd? (zelfde bedrag, hooguit 3 dagen verschil)
     if (!it.tgt || ['expense', 'income'].includes(it.tgt.k)) {
       const ty = it.amount < 0 ? 'expense' : 'income', a = Math.abs(it.amount), d0 = new Date(it.date).getTime();
@@ -1256,7 +1275,7 @@ function tgtLabel(it) {
   if (t.k === 'expense') { const c = cat(t.catId); return [c?.name, t.post].filter(Boolean).join(' · ') || 'Uitgave'; }
   if (t.k === 'income') return 'Inkomst · ' + (t.post || 'Andere inkomst');
   if (t.k === 'fixed') return 'Vaste kost · ' + (fixedById(t.fixedId)?.name || '?');
-  if (t.k === 'savings') return 'Sparen (al automatisch geboekt)' + (t.fixed.length ? ' + ' + t.fixed.map(id => fixedById(id)?.name).join(', ') : '') + (t.extra ? ` + extra ${fmt(t.extra.amount)} naar ${pot(t.extra.potId)?.name}` : '');
+  if (t.k === 'savings') return 'Spaaropdracht' + ((t.pots || []).length ? ' · ' + t.pots.map(id => pot(id)?.name).filter(Boolean).join(', ') : '') + (t.fixed.length ? ' + ' + t.fixed.map(id => fixedById(id)?.name).join(', ') : '') + (t.extra ? ` + extra ${fmt(t.extra.amount)} naar ${pot(t.extra.potId)?.name}` : '');
   if (t.k === 'deposit') return 'Extra storting · ' + (pot(t.potId)?.name || '?');
   if (t.k === 'withdraw') return 'Uit pot · ' + (pot(t.potId)?.name || '?');
   if (t.k === 'ignore') return 'Niet meetellen';
@@ -1326,26 +1345,34 @@ function pdfImport() {
   };
   inp.click();
 }
+/* v24: één lijst met alle bewegingen, in kleur en met vinkjes */
+const BCOL = { green: ['#E3F6EA', '#2E9E5B', 'Groen: wordt automatisch toegewezen'], orange: ['#FFF1DC', '#E8900C', 'Oranje: niet zeker, kijk na'], white: ['#FFFFFF', '#D6D3E8', 'Wit: zelf toewijzen'], grey: ['#EFEFF3', '#A3A3B2', 'Grijs: al met de hand ingevoerd'] };
+const bColor = it => it.st === 'have' ? 'grey' : it.st === 'todo' || !it.tgt ? 'white' : (it.st === 'rule' || it.st === 'man' || it.conf) ? 'green' : 'orange';
+const bChecked = it => { const c = bColor(it); return c === 'green' || c === 'orange' ? it.chk !== false : false; };
 function viewBank() {
   const pd = bank().pending;
   if (!pd) { ui.tab = 'start'; return viewStart(); }
-  const cnt = {}; for (const it of pd.items) { const g = bGroup(it); cnt[g] = (cnt[g] || 0) + 1; }
-  const fl = ui.bFilter || BGROUPS.find(([g]) => cnt[g])?.[0] || 'todo';
-  const freq = {}; for (const it of pd.items) if (it.st === 'todo') freq[it.key] = (freq[it.key] || 0) + 1;
-  const list = pd.items.map((it, i) => [it, i]).filter(([it]) => bGroup(it) === fl);
-  if (fl === 'todo') list.sort((a, c) => (freq[c[0].key] - freq[a[0].key]) || (a[0].key < c[0].key ? -1 : a[0].key > c[0].key ? 1 : 0) || (a[0].date < c[0].date ? -1 : 1));
-  const nBook = pd.items.filter(it => it.st !== 'todo' && it.st !== 'dup').length;
+  const cnt = { green: 0, orange: 0, white: 0, grey: 0 }; for (const it of pd.items) cnt[bColor(it)]++;
+  const fl = ui.bFilter && cnt[ui.bFilter] !== undefined ? ui.bFilter : 'all';
+  const freq = {}; for (const it of pd.items) if (bColor(it) === 'white') freq[it.key] = (freq[it.key] || 0) + 1;
+  const list = pd.items.map((it, i) => [it, i]).filter(([it]) => fl === 'all' || bColor(it) === fl);
+  if (fl === 'white') list.sort((a, c) => (freq[c[0].key] - freq[a[0].key]) || (a[0].key < c[0].key ? -1 : a[0].key > c[0].key ? 1 : 0) || (a[0].date < c[0].date ? -1 : 1));
+  const nBook = pd.items.filter(bChecked).length, nGrey = cnt.grey;
   const d0 = pd.items[0]?.date, d1 = pd.items[pd.items.length - 1]?.date;
-  const row = ([it, i]) => { const neg = it.amount < 0; const g = bGroup(it);
-    return `<button class="item" data-a="bitem" data-v="${i}">${iconBox(g === 'todo' ? '#FF6B5A' : g === 'guess' ? '#F5B82E' : g === 'known' ? '#6C7A89' : '#5B4BDB', g === 'todo' ? 'tag' : g === 'guess' ? 'pen' : g === 'known' ? 'list' : 'check')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(it.name)}${it.st === 'todo' && freq[it.key] > 1 ? ` <span class="ds">(${freq[it.key]}×)</span>` : ''}</span><span class="ds">${dLabel(it.date)} · ${esc(tgtLabel(it))}${it.why && it.st !== 'have' ? ' · <b>' + esc(it.why) + '</b>' : ''}</span></div><span class="val" style="${neg ? '' : 'color:var(--vio2)'}">${A(it.amount, neg ? '− ' : '+ ')}</span></button>`; };
+  const row = ([it, i]) => { const c = bColor(it), [bg, bd] = BCOL[c], neg = it.amount < 0, on = bChecked(it);
+    const box = c === 'grey' ? `<span class="chk" style="border-color:#C9C9D3;background:#E4E4EA;color:#8A8A99;font-weight:900">=</span>` : `<button class="chk ${on ? 'on' : ''}" data-a="bchk" data-v="${i}" aria-label="${on ? 'Uitvinken' : 'Aanvinken'}" style="${on ? `background:${bd};border-color:${bd}` : ''}">${on ? svg('check', 16, '#fff', 3) : ''}</button>`;
+    return `<div class="item" style="background:${bg};border-left:5px solid ${bd};padding:10px 12px 10px 10px;gap:10px;${c === 'grey' ? 'opacity:.8' : ''}">${box}<button data-a="bitem" data-v="${i}" style="flex:1;min-width:0;border:0;background:none;padding:0;display:flex;align-items:center;gap:10px;text-align:left;font:inherit;color:inherit;cursor:pointer"><div class="grow"><span class="nm" style="white-space:nowrap">${esc(it.name)}${c === 'white' && freq[it.key] > 1 ? ` <span class="ds">(${freq[it.key]}×)</span>` : ''}</span><span class="ds">${dLabel(it.date)} · ${esc(tgtLabel(it))}${it.why && it.st !== 'have' ? ' · <b>' + esc(it.why) + '</b>' : ''}</span></div><span class="val" style="${neg ? '' : 'color:var(--vio2)'}">${A(it.amount, neg ? '− ' : '+ ')}</span></button></div>`; };
+  const chip = (g, l) => `<button class="chip ${fl === g ? 'on' : ''}" data-a="bfilter" data-v="${g}">${g !== 'all' ? `<i class="dot" style="background:${BCOL[g][1]}"></i>` : ''}${l}</button>`;
   return `<div class="wrap">
   <div class="head"><button class="ibtn" data-a="tab" data-v="start" aria-label="Terug">${svg('left', 20)}</button><div class="t" style="align-items:center"><span class="sub">Bankuittreksel</span><span class="h1" style="font-size:22px">${d0 ? dLabel(d0) + ' – ' + dLabel(d1) + ' ' + d1.slice(0, 4) : ''}</span></div><span style="width:44px"></span></div>
-  <div class="card"><span class="hint">${pd.items.length} bewegingen. Tik op een beweging om ze toe te wijzen of aan te passen. Wat je toewijst, onthoudt de app voor de volgende keer.</span>
-  ${cnt.todo ? `<span class="hint"><b>${cnt.todo} nog toe te wijzen.</b> Die blijven bewaard tot je ze toewijst, ook na het boeken.</span>` : ''}</div>
-  <div class="chips">${BGROUPS.map(([g, l]) => `<button class="chip ${fl === g ? 'on' : ''}" data-a="bfilter" data-v="${g}">${l} (${cnt[g] || 0})</button>`).join('')}</div>
+  <div class="card" style="gap:6px"><span class="hint">${pd.items.length} bewegingen. Vink aan wat geboekt mag worden. Tik op een beweging om ze toe te wijzen of aan te passen: ze wordt dan groen.</span>
+  ${['green', 'orange', 'white', 'grey'].map(g => `<span class="hint" style="display:flex;gap:8px;align-items:center"><i class="dot" style="background:${BCOL[g][1]}"></i>${BCOL[g][2]} (${cnt[g]})</span>`).join('')}
+  <span class="hint">Niet-aangevinkte bewegingen blijven in deze lijst staan tot je het uittreksel verwijdert.</span></div>
+  <div class="chips" style="flex-wrap:wrap">${chip('all', 'Alles (' + pd.items.length + ')')}${chip('green', 'Groen (' + cnt.green + ')')}${chip('orange', 'Oranje (' + cnt.orange + ')')}${chip('white', 'Wit (' + cnt.white + ')')}${cnt.grey ? chip('grey', 'Grijs (' + cnt.grey + ')') : ''}</div>
+  ${list.some(([it]) => ['green', 'orange'].includes(bColor(it))) ? `<div class="grid2"><button class="btn2" data-a="ball" data-v="1">Alles aanvinken</button><button class="btn2" data-a="ball" data-v="0">Alles uitvinken</button></div>` : ''}
   <div class="list">${list.length ? list.map(row).join('') : '<div class="empty">Niets in deze lijst.</div>'}</div>
-  <button class="btn" data-a="bbook" ${nBook ? '' : 'disabled style="opacity:.5"'}>Boeken (${nBook})</button>
-  <button class="btn2 red" data-a="bcancel">Uittreksel annuleren</button></div>`;
+  <button class="btn" data-a="bbook" ${nBook || nGrey ? '' : 'disabled style="opacity:.5"'}>Aangevinkte boeken (${nBook})</button>
+  <button class="btn2 red" data-a="bcancel">Uittreksel verwijderen</button></div>`;
 }
 function sheetBankItem(i) {
   const it = bank().pending.items[i]; if (!it) return;
@@ -1367,14 +1394,14 @@ function sheetBankItem(i) {
     <span class="hint">De vaste kost wordt afgevinkt voor ${mLabel(m)}, met het bedrag van het uittreksel.</span>`;
   } else if (kind === 'savings') {
     const sel = rs || { pots: t.potId ? [t.potId] : [], fixed: [] };
-    f = `<span class="hint">Duid aan wat er via deze rekening gespaard of betaald wordt. Het vaste maandbedrag van de potten is al automatisch geboekt op de ${S.settings.spaarDag}e en wordt <b>niet dubbel</b> geteld. Een bedrag bovenop het verwachte bedrag wordt een extra storting in de eerste aangeduide pot.</span>
+    f = `<span class="hint">Duid de spaaropdracht(en) aan waar deze overschrijving bij hoort. Ze wordt gekoppeld aan de automatische spaaropdracht van die maand en <b>niet dubbel</b> geteld. Een hoger of ander bedrag wordt een extra storting in de eerste aangeduide pot. Kies onderaan of de app dit altijd, met een voorwaarde (mededeling of bedrag) of alleen deze keer moet doen.</span>
     <div class="fld">Spaarpotten<div class="chips" style="flex-wrap:wrap">${S.pots.map(p => `<button class="chip ${sel.pots.includes(p.id) ? 'on' : ''}" data-a="btog" data-v="${p.id}" data-g="pots">${esc(p.name)}${p.monthly > 0 ? ' · ' + fmt(p.monthly) : ''}</button>`).join('')}</div></div>
     <div class="fld">Vaste kosten via deze rekening (optioneel)<div class="chips" style="flex-wrap:wrap">${S.fixed.filter(x => !x.end).map(x => `<button class="chip ${sel.fixed.includes(x.id) ? 'on' : ''}" data-a="btog" data-v="${x.id}" data-g="fixed">${esc(x.name)}</button>`).join('')}</div></div>`;
   } else {
     f = `<span class="hint">Deze beweging telt niet mee als inkomst, uitgave of spaarbedrag. Handig voor overschrijvingen tussen je eigen rekeningen.</span>`;
   }
   const cond = r && (r.memo || r.amount != null);
-  const rem = sheetState && sheetState.i === i && sheetState.rem ? sheetState.rem : (kind === 'savings' ? 'all' : (cond ? 'cond' : 'all'));
+  const rem = sheetState && sheetState.i === i && sheetState.rem ? sheetState.rem : (cond ? 'cond' : kind === 'savings' && !rs ? 'once' : 'all');
   const sug = suggestKw(it.memo), kw = cond ? r.memo : String(it.memo || '').trim(), useAmt = cond ? r.amount != null : !kw;
   const same = bank().pending.items.filter(x => x.key === it.key).length;
   openSheet(`<div class="line"><span class="h2" style="overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</span><button class="ibtn" style="box-shadow:none;background:var(--bg)" data-a="close" aria-label="Sluiten">${svg('x', 20)}</button></div>
@@ -1382,7 +1409,7 @@ function sheetBankItem(i) {
   <span class="ds">${esc(it.kind)}${it.iban ? ' · ' + esc(it.iban) : ''}</span>${it.memo ? `<span class="ds">Mededeling: ${esc(it.memo)}</span>` : ''}${it.why ? `<span class="ds"><b>${esc(it.why)}</b></span>` : ''}</div>
   <div class="seg" style="grid-template-columns:repeat(5,1fr)">${seg}</div>
   ${f}
-  ${kind === 'savings' ? `<span class="hint">De app onthoudt <b>${esc(it.name)}</b> als spaarrekening. Je kunt dat wissen in ⚙️ Instellingen.</span>` : `<div class="fld">Onthouden${same > 1 ? ` <span class="ds">(${same} bewegingen met ${esc(it.name)} in deze lijst)</span>` : ''}<div class="seg" style="grid-template-columns:1fr 1fr 1fr"><button class="${rem === 'all' ? 'on' : ''}" data-a="brem" data-v="all">Altijd</button><button class="${rem === 'cond' ? 'on' : ''}" data-a="brem" data-v="cond">Met voorwaarde</button><button class="${rem === 'once' ? 'on' : ''}" data-a="brem" data-v="once">Alleen nu</button></div></div>
+  ${`<div class="fld">Onthouden${same > 1 ? ` <span class="ds">(${same} bewegingen met ${esc(it.name)} in deze lijst)</span>` : ''}<div class="seg" style="grid-template-columns:1fr 1fr 1fr"><button class="${rem === 'all' ? 'on' : ''}" data-a="brem" data-v="all">Altijd</button><button class="${rem === 'cond' ? 'on' : ''}" data-a="brem" data-v="cond">Met voorwaarde</button><button class="${rem === 'once' ? 'on' : ''}" data-a="brem" data-v="once">Alleen nu</button></div></div>
   <div id="b-cond" class="card" style="background:var(--bg);gap:10px;${rem === 'cond' ? '' : 'display:none'}">
     <label class="fld">Mededeling bevat<input id="f-kw" value="${esc(kw)}" placeholder="bv. loon, bakker, salaris" data-in="bcond" autocomplete="off"></label>
     ${sug && sug !== normKw(kw) ? `<div class="chips" style="flex-wrap:wrap;margin-top:-4px"><button class="chip" data-a="bkwsug" data-v="${esc(sug)}" style="background:#fff;color:var(--vio2);box-shadow:0 2px 8px rgba(91,75,219,.15)">Alleen „${esc(sug)}” gebruiken</button></div>` : ''}
@@ -1395,7 +1422,7 @@ function sheetBankItem(i) {
     { i, kind, rem, pots: (kind === 'savings' ? (rs ? rs.pots : (t.potId ? [t.potId] : [])) : []).slice(), fixed: (rs ? rs.fixed : []).slice() });
 }
 function remHint(it, rem, kw, useAmt) {
-  if (rem === 'all') return `Elke beweging ${it.amount < 0 ? 'naar' : 'van'} <b>${esc(it.name)}</b> wordt voortaan zo toegewezen.`;
+  if (rem === 'all') return `Elke beweging ${it.amount < 0 ? 'naar' : 'van'} <b>${esc(it.name)}</b> wordt voortaan zo toegewezen${sheetState && sheetState.kind === 'savings' ? ' (aan de spaaropdracht van die maand)' : ''}.`;
   if (rem === 'once') return 'Alleen deze beweging. De app onthoudt niets.';
   const r = { memo: normKw(kw), amount: useAmt ? r2(Math.abs(it.amount)) : null };
   if (!r.memo && r.amount == null) return '<b>Vul een trefwoord in of vink het bedrag aan.</b>';
@@ -1415,24 +1442,30 @@ function bankSaveItem() {
   else if (st.kind === 'savings') { if (!st.pots.length && !st.fixed.length) { toast('Duid minstens één pot of vaste kost aan'); return; } tgt = { k: 'savings', pots: st.pots, fixed: st.fixed }; }
   else tgt = { k: 'ignore' };
   const b = bank();
-  if (st.kind === 'savings' || st.rem !== 'once') {
-    const cond = st.kind !== 'savings' && st.rem === 'cond';
+  if (st.rem !== 'once') {
+    const cond = st.rem === 'cond';
     const memo = cond ? normKw(val('f-kw')) : '', amount = cond && document.getElementById('f-amt')?.checked ? r2(Math.abs(it.amount)) : null;
     if (cond && !memo && amount == null) { toast('Vul een trefwoord in of vink het bedrag aan'); return; }
     b.rules = b.rules.filter(r => !(r.key === it.key && (r.memo || '') === memo && (r.amount ?? null) === amount));
     const rule = { id: uid(), key: it.key, memo, amount, label: it.name, tgt };
     b.rules.push(rule); it.man = false;
+  } else if (st.kind === 'savings') { // v25: alleen deze keer aan spaaropdracht(en) koppelen
+    const res = resolveSavings({ id: 'eenmalig-' + it.hash, tgt }, it, new Set());
+    it.man = true; it.st = 'man'; it.tgt = res.tgt.k === 'savings' ? res.tgt : { ...res.tgt }; it.why = res.why || '';
   } else { it.man = true; it.st = 'man'; it.tgt = tgt; it.why = ''; }
+  it.conf = true; it.chk = true;
   classify(); save(); closeSheet(); render();
-  const left = b.pending.items.filter(x => x.st === 'todo').length; toast(left ? `Toegewezen · nog ${left} toe te wijzen` : 'Alles is toegewezen');
+  const left = b.pending.items.filter(x => bColor(x) === 'white').length; toast(left ? `Toegewezen · nog ${left} wit` : 'Alles is toegewezen');
 }
 function bankBook() {
   const b = bank(), pd = b.pending; if (!pd) return;
   let n = 0;
   const push = t => { S.tx.push(Object.assign({ id: uid(), note: '' }, t)); };
+  const done = new Set();
   for (const it of pd.items) {
-    if (it.st === 'todo') continue;
-    if (it.st === 'dup') continue;
+    if (it.st === 'dup') { done.add(it); continue; }
+    if (it.st !== 'have' && !bChecked(it)) continue;
+    done.add(it);
     const m = bMonth(it), a = r2(-it.amount), base = { date: it.date, bank: it.hash, note: it.name };
     const t = it.tgt;
     if (it.st === 'have') { const x = S.tx.find(y => y.id === it.link); if (x) { x.bank = it.hash; if (x.fixedId) { x.date = it.date; x.amount = Math.abs(it.amount); } } }
@@ -1440,6 +1473,13 @@ function bankBook() {
     else if (t.k === 'income') push({ ...base, type: 'income', incomeId: t.incomeId || undefined, post: t.post, month: t.incomeId ? m : undefined, amount: r2(it.amount) });
     else if (t.k === 'fixed') { const f = fixedById(t.fixedId); if (f) push({ ...base, type: 'expense', fixedId: f.id, catId: f.catId, post: f.name, month: m, amount: a }); }
     else if (t.k === 'savings') {
+      for (const pid of t.pots || []) { // v24: koppelen aan de automatische spaaropdracht van die maand
+        const p = pot(pid); if (!p) continue;
+        const sk = S.skips[m] || []; if (sk.includes(pid)) S.skips[m] = sk.filter(x => x !== pid);
+        let x = S.tx.find(y => y.type === 'save' && y.auto && y.potId === pid && y.month === m);
+        if (!x) { x = { id: uid(), type: 'save', auto: true, potId: pid, month: m, amount: r2(p.monthly), note: '' }; S.tx.push(x); }
+        x.date = it.date; x.bank = it.hash + '|' + pid;
+      }
       for (const fid of t.fixed) { const f = fixedById(fid); if (f && !S.tx.some(x => x.fixedId === fid && x.month === m)) push({ ...base, type: 'expense', fixedId: f.id, catId: f.catId, post: f.name, month: m, amount: amountFor(f, m) || 0, bank: it.hash + '|' + fid }); }
       if (t.extra) push({ ...base, type: 'save', potId: t.extra.potId, amount: t.extra.amount, note: 'Extra (uittreksel)' });
     }
@@ -1447,7 +1487,8 @@ function bankBook() {
     else if (t.k === 'withdraw') push({ ...base, type: 'withdraw', potId: t.potId, amount: r2(it.amount) });
     b.seen[it.hash] = 1; n++;
   }
-  pd.items = pd.items.filter(it => it.st === 'todo');
+  pd.items = pd.items.filter(it => !done.has(it));
+  if (n) pd.booked = true;
   if (!pd.items.length) b.pending = null;
   save(); toast(`${n} bewegingen geboekt`);
   ui.tab = b.pending ? 'bank' : 'kosten'; if (!b.pending) ui.kTab = 'andere'; ui.bFilter = null; window.scrollTo(0, 0); render();
@@ -1457,16 +1498,24 @@ function ruleLabel(r) {
   return 'Spaarrekening: ' + [...r.tgt.pots.map(id => pot(id)?.name), ...r.tgt.fixed.map(id => fixedById(id)?.name)].filter(Boolean).join(', ');
 }
 function bankSettings() {
-  const b = bank(); const rs = b.rules.slice().sort((a, c) => a.label.localeCompare(c.label));
+  const b = bank(); const rs = b.rules.slice().sort((a, c) => a.label.localeCompare(c.label, 'nl', { sensitivity: 'base' }) || (a.memo || '').localeCompare(c.memo || ''));
   return `<div class="card"><span class="h3">Bankuittreksels</span>
   <span class="hint">Lees een uittreksel van Crelan in als PDF. Het bestand wordt alleen op dit toestel gelezen en nergens naartoe gestuurd.</span>
-  ${b.pending ? `<button class="btn" data-a="tab" data-v="bank">Verder met het uittreksel (${b.pending.items.filter(i => i.st === 'todo').length} toe te wijzen)</button>` : ''}
+  ${b.pending ? `<button class="btn" data-a="tab" data-v="bank">Verder met het uittreksel (${b.pending.items.length} in de lijst)</button>` : ''}
   <button class="${b.pending ? 'btn2' : 'btn'}" data-a="pdf">Uittreksel inlezen (PDF)</button>
   ${lastLogHint()}
   ${(b.log || []).length > 1 ? `<span class="h3" style="font-size:15px">Ingelezen uittreksels</span>${b.log.slice().sort((a, c) => a.to < c.to ? 1 : -1).slice(0, 8).map(l => `<div class="line"><span>${l.stmt ? esc(l.stmt) + ' · ' : ''}${logPeriod(l)}</span><span class="ds">${l.n}</span></div>`).join('')}` : ''}
-  ${rs.length ? `<span class="h3" style="font-size:15px">Onthouden toewijzingen (${rs.length})</span>
-  ${rs.map(r => `<div class="line" style="align-items:flex-start"><span style="min-width:0">${esc(r.label)}${r.memo || r.amount != null ? `<span class="ds"> · ${esc(condLabel(r))}</span>` : ''}<br><span class="ds">${esc(ruleLabel(r))}</span></span><button class="mini red" data-a="ruledel" data-v="${r.id}">Wis</button></div>`).join('')}` : ''}
-  ${Object.keys(b.seen).length ? `<button class="btn2" data-a="seenclear">Ingelezen bewegingen vergeten (${Object.keys(b.seen).length})</button><span class="hint">De app onthoudt welke bewegingen al geboekt zijn, zodat ze niet dubbel geteld worden als je een uittreksel opnieuw inleest.</span>` : ''}</div>`;
+  ${Object.keys(b.seen).length ? `<button class="btn2" data-a="seenclear">Ingelezen bewegingen vergeten (${Object.keys(b.seen).length})</button><span class="hint">De app onthoudt welke bewegingen al geboekt zijn, zodat ze niet dubbel geteld worden als je een uittreksel opnieuw inleest.</span>` : ''}</div>
+  <div class="card"><span class="h3">Onthouden toewijzingen (${rs.length})</span>
+  ${rs.length ? `<label class="fld">Zoeken op naam<input id="rulesearch" data-in="rulesearch" placeholder="bv. Colruyt, Netflix" autocomplete="off" value="${esc(ui.ruleQ || '')}"></label>
+  <span class="hint" id="rulecount">Alfabetisch gesorteerd.</span>
+  <div id="rulelist">${rs.map(r => { const lab = ruleLabel(r); return `<div class="line rulerow" data-q="${esc((r.label + ' ' + (r.memo || '') + ' ' + lab).toLowerCase())}" style="align-items:flex-start;padding:8px 0;border-top:1px solid var(--lav)"><span style="min-width:0">${esc(r.label)}${r.memo || r.amount != null ? `<span class="ds"> · ${esc(condLabel(r))}</span>` : ''}<br><span class="ds">${esc(lab)}</span></span><button class="mini red" data-a="ruledel" data-v="${r.id}">Wis</button></div>`; }).join('')}</div>` : '<span class="hint">Nog geen onthouden toewijzingen. Ze ontstaan wanneer je bij het inlezen van een uittreksel een beweging toewijst met „Altijd” of „Met voorwaarde”.</span>'}</div>`;
+}
+function ruleFilter() {
+  const el = document.getElementById('rulesearch'); if (!el) return;
+  ui.ruleQ = el.value; const q = el.value.toLowerCase().trim(); let n = 0, all = 0;
+  document.querySelectorAll('#rulelist .rulerow').forEach(r => { all++; const ok = !q || r.dataset.q.includes(q); r.style.display = ok ? '' : 'none'; if (ok) n++; });
+  const c = document.getElementById('rulecount'); if (c) c.textContent = q ? `${n} van ${all} toewijzingen gevonden.` : 'Alfabetisch gesorteerd.';
 }
 
 /* ================= Acties ================= */
@@ -1495,16 +1544,19 @@ const actions = {
   bcondin: bCondUpdate,
   pct: v => { S.settings.pct = v === '1'; save(); render(); },
   sptoggle: () => { ui.spOpen = !ui.spOpen; render(); },
+  stab: v => { ui.sTab = v || null; window.scrollTo(0, 0); render(); ruleFilter(); },
+  bchk: v => { const it = bank().pending.items[+v]; const c = bColor(it); if (c === 'white') return sheetBankItem(+v); if (c === 'grey') return; it.chk = !bChecked(it); save(); render(); },
+  ball: v => { const pd = bank().pending, fl = ui.bFilter || 'all'; for (const it of pd.items) { const c = bColor(it); if ((c === 'green' || c === 'orange') && (fl === 'all' || c === fl)) it.chk = v === '1'; } save(); render(); },
   more: () => { ui.recentN = (ui.recentN || 6) + 20; render(); },
   less: () => { ui.recentN = 6; render(); const l = document.querySelector('.list'); if (l) l.scrollIntoView({ block: 'center' }); },
   gofix: () => { ui.tab = 'kosten'; ui.kTab = 'vast'; window.scrollTo(0, 0); render(); },
   bkwsug: (v, el) => { const k = document.getElementById('f-kw'); if (k) k.value = v; el.parentElement.remove(); bCondUpdate(); },
   btog: (v, el) => { const l = sheetState[el.dataset.g]; const i = l.indexOf(v); if (i >= 0) l.splice(i, 1); else l.push(v); el.classList.toggle('on', i < 0); },
   bsave: bankSaveItem,
-  bunset: () => { const it = bank().pending.items[sheetState.i]; Object.assign(it, { man: true, st: 'todo', tgt: null, why: '' }); classify(); save(); closeSheet(); render(); },
+  bunset: () => { const it = bank().pending.items[sheetState.i]; Object.assign(it, { man: true, st: 'todo', tgt: null, why: '', conf: false, chk: undefined }); classify(); save(); closeSheet(); render(); },
   bbook: bankBook,
-  bcancel: () => { if (!confirm('Dit uittreksel annuleren? Wat nog niet geboekt is, wordt niet bewaard. Onthouden toewijzingen blijven staan.')) return; const pd = bank().pending; bank().log = (bank().log || []).filter(l => !(pd.logIds || []).includes(l.id)); bank().pending = null; save(); ui.tab = 'start'; render(); },
-  ruledel: v => { const r = bank().rules.find(x => x.id === v); if (!r || !confirm(`Toewijzing voor "${r.label}" vergeten?`)) return; bank().rules = bank().rules.filter(x => x !== r); classify(); save(); render(); },
+  bcancel: () => { const pd = bank().pending; if (!confirm(`Het uittreksel verwijderen? De ${pd.items.length} bewegingen die nog in de lijst staan, worden niet geboekt. Wat al geboekt is en de onthouden toewijzingen blijven staan.`)) return; if (!pd.booked) bank().log = (bank().log || []).filter(l => !(pd.logIds || []).includes(l.id)); bank().pending = null; save(); ui.tab = 'start'; render(); toast('Uittreksel verwijderd'); },
+  ruledel: v => { const r = bank().rules.find(x => x.id === v); if (!r || !confirm(`Toewijzing voor "${r.label}" vergeten?`)) return; bank().rules = bank().rules.filter(x => x !== r); classify(); save(); render(); ruleFilter(); },
   seenclear: () => { if (!confirm('De lijst van ingelezen bewegingen wissen? Lees je daarna een oud uittreksel opnieuw in, dan kunnen bewegingen dubbel geboekt worden.')) return; bank().seen = {}; save(); render(); },
   htab: v => { ui.hTab = v; render(); },
   hyear: v => { ui.hYear += +v; render(); },
@@ -1512,7 +1564,7 @@ const actions = {
   hseries: v => { ui.hSeries = v; render(); },
   potyear: v => sheetPot(sheetState.id, null, (sheetState.year || +curMonth().slice(0, 4)) + +v),
   install: async () => { if (!installPrompt) return; installPrompt.prompt(); try { await installPrompt.userChoice; } catch (e) { } installPrompt = null; render(); },
-  tab: v => { ui.tab = v; ui.filter = null; window.scrollTo(0, 0); render(); },
+  tab: v => { if (v === 'instellingen') ui.sTab = null; ui.tab = v; ui.filter = null; window.scrollTo(0, 0); render(); },
   month: v => { ui.month = mAdd(ui.month, +v); ui.year = +ui.month.slice(0, 4); render(); },
   year: v => { ui.year += +v; render(); },
   ktab: v => { ui.kTab = v; render(); },
@@ -1592,7 +1644,7 @@ document.addEventListener('click', e => {
   const fn = actions[el.dataset.a]; if (fn) { e.preventDefault(); fn(el.dataset.v, el); }
 });
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.ch) onChange(e.target); });
-document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.in === 'bcond') bCondUpdate(); });
+document.addEventListener('input', e => { if (!e.target.dataset) return; if (e.target.dataset.in === 'bcond') bCondUpdate(); if (e.target.dataset.in === 'rulesearch') ruleFilter(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden || !S) return; if (runAutoSave()) render(); monthlyBackupPrompt(); });
 
 /* ================= Start ================= */
