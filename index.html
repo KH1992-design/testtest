@@ -693,14 +693,19 @@ function viewKosten() {
 /* v30: een pot onder Beleggingen met dezelfde naam als een broker (bv. pot "Curvo" en broker "Curvo") wordt automatisch gekoppeld */
 function invAutoLink() {
   if (!S || !S.inv) return false; const I = inv(), gs = iGroups().filter(g => g !== 'Overige'); let n = 0;
+  /* v32: herstel van v30/v31 — potten die alleen omdat hun naam het woord van een broker bevatte (bv. "ING …") aan de hele broker gekoppeld werden, worden losgemaakt */
+  if (!S.settings.mig32) { for (const p of S.pots) if (p.invBroker && String(p.name || '').trim().toLowerCase() !== p.invBroker.toLowerCase() && String(p.name || '').toLowerCase().includes(p.invBroker.toLowerCase())) { delete p.invBroker; delete p.invFrom; n++; } S.settings.mig32 = true; n++; }
   const linkedA = new Set(S.pots.map(p => p.invAsset).filter(Boolean));
   for (const p of S.pots) { if (p.invBroker || p.invAsset || p.invNoLink || p.group !== 'eigen' || p.sub !== 'beleggingen') continue;
     const nm = String(p.name || '').trim().toLowerCase(); if (!nm) continue;
-    const g = gs.find(x => x.toLowerCase() === nm) || gs.find(x => nm.includes(x.toLowerCase()));
-    if (g) { p.invBroker = g; p.invFrom = todayStr(); n++; continue; }
-    /* v31: pot met de naam van één belegging (bv. "VanEck Uranium") → die belegging */
-    const hits = Object.entries(I.assets).filter(([i, a]) => !linkedA.has(i) && (i.toLowerCase() === nm || String(a.name || '').toLowerCase().includes(nm) || (a.symbol && a.symbol.split('.')[0].toLowerCase() === nm)));
-    if (hits.length === 1) { p.invAsset = hits[0][0]; linkedA.add(hits[0][0]); n++; } }
+    /* eerst één belegging: naam, ISIN of tickersymbool komt overeen */
+    const words = nm.split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !gs.some(g => g.toLowerCase() === w));
+    const hits = Object.entries(I.assets).filter(([i, a]) => { if (linkedA.has(i)) return false; const an = String(a.name || '').toLowerCase();
+      return i.toLowerCase() === nm || an.includes(nm) || (a.symbol && a.symbol.split('.')[0].toLowerCase() === nm) || (words.length && words.every(w => an.includes(w))); });
+    if (hits.length === 1) { p.invAsset = hits[0][0]; p.invAuto = true; linkedA.add(hits[0][0]); n++; continue; }
+    /* dan een hele broker, alleen bij exact dezelfde naam (pot "Curvo" ↔ broker "Curvo") */
+    const g = gs.find(x => x.toLowerCase() === nm);
+    if (g) { p.invBroker = g; p.invFrom = todayStr(); p.invAuto = true; n++; } }
   if (n) save(); return n > 0;
 }
 /* v27: een pot die gekoppeld is aan een broker (bv. Curvo) toont in Sparen de huidige marktwaarde van al zijn fondsen samen */
@@ -1005,7 +1010,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 31 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 32 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -2152,13 +2157,20 @@ function invChange(el) {
   if (k === 'isplit' && a) { const v = iNum(el.value); a.split = isFinite(v) && v >= 0 ? v : null; save(); }
   if (k === 'igrpnew') { const n = document.getElementById('i-grpn'); if (n) n.style.display = el.value === '__new' ? '' : 'none'; }
   if (k === 'itxsum') iTxSum();
-  if (k === 'ipot' && a) { const isin = ui.inv.a; let id = el.value;
-    if (id === '__new') { const n = prompt('Naam van de nieuwe spaarpot:', a.name || a.symbol || ''); if (!n || !n.trim()) { render(); return; }
-      const np = { id: uid(), name: n.trim(), group: 'eigen', sub: 'beleggingen', start: 0, monthly: 0, startDate: todayStr(), firstMonth: curMonth() }; S.pots.push(np); id = np.id; }
-    S.pots.forEach(p => { if (p.invAsset === isin && p.id !== id) { delete p.invAsset; p.invNoLink = true; } });
-    const p = S.pots.find(x => x.id === id); if (p) { p.invAsset = isin; delete p.invBroker; delete p.invFrom; delete p.invNoLink; }
-    save(); render(); toast(p ? 'Gekoppeld aan ' + p.name : 'Koppeling verwijderd'); }
+  if (k === 'ipot' && a) { iLinkPot(el.value, ui.inv.a, null, a.name || a.symbol); render(); }
+  if (k === 'ilinka') { const as = I.assets[el.dataset.isin]; iLinkPot(el.value, el.dataset.isin, null, as && (as.name || as.symbol)); render(); }
+  if (k === 'ilinkb') { iLinkPot(el.value, null, el.dataset.g, el.dataset.g); render(); }
   if (k === 'potbroker') { /* in het potblad, bewaard bij "Bewaar" */ }
+}
+const iPotOpts = sel => `<option value="">– geen spaarpot –</option>${S.pots.filter(p => p.group === 'eigen').map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ Nieuwe spaarpot onder Beleggingen…</option>`;
+/* v32: een pot koppelen aan één belegging of aan een hele broker (een pot heeft maximaal één koppeling) */
+function iLinkPot(id, isin, g, newName) {
+  if (id === '__new') { const n = prompt('Naam van de nieuwe spaarpot:', newName || ''); if (!n || !n.trim()) return false;
+    const np = { id: uid(), name: n.trim(), group: 'eigen', sub: 'beleggingen', start: 0, monthly: 0, startDate: todayStr(), firstMonth: curMonth() }; S.pots.push(np); id = np.id; }
+  S.pots.forEach(p => { if ((isin && p.invAsset === isin) || (g && p.invBroker === g)) { if (p.id !== id) { delete p.invAsset; delete p.invBroker; delete p.invFrom; p.invNoLink = true; } } });
+  const p = S.pots.find(x => x.id === id);
+  if (p) { delete p.invNoLink; if (isin) { p.invAsset = isin; delete p.invBroker; delete p.invFrom; } else { if (p.invBroker !== g) p.invFrom = todayStr(); p.invBroker = g; delete p.invAsset; } }
+  save(); toast(p ? 'Gekoppeld aan ' + p.name : 'Koppeling verwijderd'); return true;
 }
 /* Instellingen → Beleggingen */
 function invSettings() {
@@ -2169,8 +2181,14 @@ function invSettings() {
   <button class="btn" data-a="iworkersave">Testen en bewaren</button><span class="hint" id="i-wt">${I.worker ? 'Bewaard: ' + esc(I.worker) : 'Nog geen adres bewaard.'}</span></div>
   <div class="card"><span class="h3">Gegevens</span><span class="hint">${Object.keys(I.assets).length} beleggingen · ${I.tx.length} transacties · ${iGroups().length} brokers. Ze zitten mee in je gewone back-up.</span>
   <button class="btn2" data-a="iimport">Beleggingsbestand inlezen (vervangt je beleggingen)</button></div>
-  <div class="card"><span class="h3">Gekoppelde spaarpotten</span><span class="hint">Koppel een pot onder Beleggingen aan een broker. De pot toont dan ook de marktwaarde, en elke nieuwe storting naar die pot komt klaar te staan om te verdelen. Koppelen doe je in het blad van de pot (Sparen → tik op de pot).</span>
-  ${linked.map(p => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="pot" data-v="${p.id}"><span>${esc(p.name)}<span class="ds"> · ${p.invBroker ? 'gekoppeld aan ' + esc(p.invBroker) : 'niet gekoppeld'}</span></span><span class="val">›</span></button>`).join('') || '<span class="hint">Nog geen potten onder Beleggingen.</span>'}</div>`;
+  <div class="card"><span class="h3">Koppelingen met spaarpotten</span>
+  <span class="hint">Kies per tracker de spaarpot die zijn marktwaarde moet tonen in Sparen. Of koppel een pot aan een hele broker: dan telt die pot alle fondsen van die broker samen (zoals Curvo). Nieuwe trackers verschijnen hier vanzelf.</span>
+  ${iGroups().sort().map(g => { const as = Object.entries(I.assets).filter(([, a]) => grpOf(a) === g).sort((x, y) => (x[1].name || '').localeCompare(y[1].name || '')); const bp = S.pots.find(p => p.invBroker === g);
+    return `<div style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--lav)"><span class="nm">${esc(g)}</span>
+    ${g !== 'Overige' ? `<label class="fld">Hele broker ${esc(g)} (alle fondsen samen)<select data-ch="ilinkb" data-g="${esc(g)}">${iPotOpts(bp ? bp.id : '')}</select></label>` : ''}
+    ${as.map(([i, a]) => { const pp = S.pots.find(p => p.invAsset === i); return `<label class="fld">${esc(a.name || a.symbol || i)}<select data-ch="ilinka" data-isin="${esc(i)}" ${bp ? 'disabled' : ''}>${iPotOpts(pp ? pp.id : '')}</select></label>`; }).join('')}
+    ${bp ? `<span class="hint">De trackers van ${esc(g)} worden samen geteld in de pot ${esc(bp.name)}. Wil je ze apart koppelen, zet dan "Hele broker" op "– geen –".</span>` : ''}</div>`; }).join('') || '<span class="hint">Nog geen beleggingen.</span>'}
+  </div>`;
 }
 
 /* ================= Start ================= */
