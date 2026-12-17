@@ -690,8 +690,16 @@ function viewKosten() {
   return `<div class="deco" style="width:200px;height:200px;background:#FFF1C9;top:-80px;right:-60px"></div><div class="wrap">${monthNav('Kosten')}${costCard(m)}${seg}${body}</div>`;
 }
 
+/* v30: een pot onder Beleggingen met dezelfde naam als een broker (bv. pot "Curvo" en broker "Curvo") wordt automatisch gekoppeld */
+function invAutoLink() {
+  if (!S || !S.inv) return false; const gs = iGroups().filter(g => g !== 'Overige'); let n = 0;
+  for (const p of S.pots) { if (p.invBroker || p.invNoLink || p.group !== 'eigen' || p.sub !== 'beleggingen') continue;
+    const nm = String(p.name || '').trim().toLowerCase(); const g = gs.find(x => x.toLowerCase() === nm) || gs.find(x => nm.includes(x.toLowerCase()));
+    if (g) { p.invBroker = g; p.invFrom = todayStr(); n++; } }
+  if (n) save(); return n > 0;
+}
 /* v27: een pot die gekoppeld is aan een broker (bv. Curvo) toont in Sparen de huidige marktwaarde van al zijn fondsen samen */
-function potMarket(p) { if (!potBroker(p)) return null; const bv = brokerValue(p.invBroker); return bv && bv.known && bv.value > 0 ? bv.value : null; }
+function potMarket(p) { if (!potBroker(p)) return null; const bv = brokerValue(p.invBroker); return bv && bv.value > 0 ? bv.value : null; }
 const potShown = p => { const mv = potMarket(p); return mv != null ? mv : potBalance(p); };
 function potItem(p) {
   const mv = potMarket(p);
@@ -987,7 +995,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 29 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 30 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -1631,7 +1639,7 @@ const actions = {
   preason: (v, el) => { sheetState.reason = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
   pbalsave: () => { const p = pot(sheetState.id); const nb = r2(parseAmt(val('p-bal'))); if (isNaN(nb)) { toast('Ongeldig bedrag'); return; } const d = r2(nb - potBalance(p)); if (d === 0) { closeSheet(); return; } S.tx.push({ id: uid(), type: 'correction', potId: p.id, date: todayStr(), amount: d, note: sheetState.reason }); save(); closeSheet(); toast('Stand aangepast'); render(); },
   pinfosave: () => { const p = pot(sheetState.id); p.name = (val('p-name') || p.name).trim(); setPlace(p, val('p-group'));
-    const pb = document.getElementById('p-broker'); if (pb) { const b = pb.value || null; if (b && b !== p.invBroker) p.invFrom = todayStr(); if (b) p.invBroker = b; else { delete p.invBroker; delete p.invFrom; } } const mo = r2(parseAmt(val('p-month') || '0')); p.monthly = mo > 0 ? mo : 0; save(); closeSheet(); render(); },
+    const pb = document.getElementById('p-broker'); if (pb) { const b = pb.value || null; if (b && b !== p.invBroker) p.invFrom = todayStr(); if (b) { p.invBroker = b; delete p.invNoLink; } else { if (p.invBroker) p.invNoLink = true; delete p.invBroker; delete p.invFrom; } } const mo = r2(parseAmt(val('p-month') || '0')); p.monthly = mo > 0 ? mo : 0; save(); closeSheet(); render(); },
   pdel: () => { const p = pot(sheetState.id); if (!confirm(`Pot "${p.name}" en zijn historiek verwijderen?`)) return; S.pots = S.pots.filter(x => x !== p); S.tx = S.tx.filter(t => t.potId !== p.id); save(); closeSheet(); render(); },
   pnewsave: () => { const name = (val('p-name') || '').trim(); if (!name) { toast('Geef een naam'); return; } const day = S.settings.spaarDag; const fm = new Date().getDate() >= day ? mAdd(curMonth(), 1) : curMonth(); const mo = r2(parseAmt(val('p-month') || '0')); const np = { id: uid(), name, group: 'eigen', start: r2(parseAmt(val('p-start') || '0')) || 0, monthly: mo > 0 ? mo : 0, startDate: todayStr(), firstMonth: fm }; setPlace(np, val('p-group')); S.pots.push(np); save(); closeSheet(); render(); },
   income: v => {
@@ -1742,7 +1750,7 @@ async function invRefresh(quiet) {
   await Promise.all(isins.filter(i => I.assets[i].symbol).map(isin => { const a = I.assets[isin]; return iChart(a.symbol, iMinDate(isin) || dAdd(todayStr(), -365)).then(d => { IM[a.symbol] = d; a.cur = d.cur; }).catch(e => errs.push(a.symbol + ': ' + e.message)); }));
   const curs = new Set(isins.map(i => I.assets[i].cur).filter(c => c && c !== 'EUR'));
   await Promise.all([...curs].map(c => iChart(c + 'EUR=X', iMinDate() || dAdd(todayStr(), -365)).then(d => { IM['FX:' + c] = d; }).catch(e => errs.push('Wisselkoers ' + c + ': ' + e.message))));
-  imSave(); invAutoBook(); save(); iBusy = false; iLastErr = errs[0] || '';
+  imSave(); invAutoLink(); invAutoBook(); save(); iBusy = false; iLastErr = errs[0] || '';
   if (ui.tab === 'beleg' || ui.tab === 'sparen') render();
   if (errs.length && !quiet) toast('Niet alle koersen opgehaald');
 }
@@ -2116,7 +2124,7 @@ async function iWorkerCheck(store) {
 function invImport(d) {
   if (!d || !d.assets || !Array.isArray(d.tx)) throw new Error('geen beleggingsbestand');
   const I = inv(); const keep = { worker: I.worker, period: I.period, done: I.done || {} };
-  S.inv = Object.assign({ assets: d.assets, tx: d.tx, brokers: d.brokers || [] }, keep); syncBrokers(); save();
+  S.inv = Object.assign({ assets: d.assets, tx: d.tx, brokers: d.brokers || [] }, keep); syncBrokers(); invAutoLink(); save();
 }
 function invChange(el) {
   const k = el.dataset.ch, I = inv(), a = ui.inv && ui.inv.a ? I.assets[ui.inv.a] : null;
@@ -2143,7 +2151,7 @@ function invSettings() {
 /* ================= Start ================= */
 (async () => {
   S = await loadAsync();
-  if (S) runAutoSave();
+  if (S) { runAutoSave(); invAutoLink(); }
   render();
   setTimeout(monthlyBackupPrompt, 600);
 })();
