@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.workers.dev; worker-src 'self' blob:; form-action 'none'">
 <link rel="preload" href="fredoka.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="nunito.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -78,7 +78,7 @@ a{color:var(--vio);text-decoration:none}
 /* nav */
 nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:center;pointer-events:none}
 nav .in{pointer-events:auto;width:100%;max-width:520px;height:calc(76px + env(safe-area-inset-bottom));padding:0 4px env(safe-area-inset-bottom);background:#fff;border-radius:26px 26px 0 0;box-shadow:0 -4px 16px rgba(28,43,51,.07);display:flex;justify-content:space-around;align-items:center}
-nav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;font-size:11px;font-weight:700;color:var(--muted);padding:6px 0}
+nav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:46px;font-size:10.5px;font-weight:700;color:var(--muted);padding:6px 0}
 nav button.on{color:var(--vio);font-weight:800}
 nav .plus{width:58px;height:58px;margin-top:-30px;border-radius:21px;background:var(--coral);box-shadow:0 8px 20px rgba(255,107,90,.4);justify-content:center;color:var(--ink)}
 /* sheet */
@@ -112,6 +112,18 @@ body.hide .amt{filter:blur(7px);user-select:none}
 .mini{border:0;background:var(--lav);color:var(--vio2);font-weight:800;font-size:13px;height:34px;border-radius:12px;padding:0 12px}
 .mini.red{background:#FFE3DF;color:#B3261E}
 .pc{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:var(--lav);color:var(--vio2);font-size:12px;font-weight:800;font-family:Nunito,sans-serif;vertical-align:1px}
+/* v26: beleggen */
+.ichart{position:relative;height:190px;touch-action:pan-y;color:#fff}
+.ichart svg{width:100%;height:100%;display:block;overflow:visible}
+.itip{position:absolute;top:-8px;pointer-events:none;background:#fff;color:var(--ink);font-size:12px;font-weight:800;border-radius:10px;padding:4px 8px;white-space:nowrap;transform:translateX(-50%);display:none;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.ipill{align-self:flex-start;display:inline-flex;gap:6px;align-items:center;background:rgba(255,255,255,.92);color:var(--ink);border-radius:14px;padding:4px 11px;font-size:13.5px;font-weight:800}
+.ipill.hup{color:#12804f}.ipill.hdn{color:#C93A3A}
+.hero b.hup{color:#B9F5D0}.hero b.hdn{color:#FFD0CA}
+.tile.tup{background:#E3F6EC;color:#12804f}.tile.tdn{background:#FDE8E8;color:#C93A3A}
+.iup{color:#12804f!important}.idn{color:#C93A3A!important}
+.hero .iper{position:relative}.hero .iper .chip{background:rgba(255,255,255,.18);color:#fff;height:32px;padding:0 12px}.hero .iper .chip.on{background:#fff;color:var(--ink);border-color:#fff}
+.hero .seg button.on{color:var(--ink)!important}
+.iinp{height:52px;border:2px solid #E4E1F7;border-radius:16px;background:var(--bg);padding:0 14px;font-size:16px;font-weight:700;width:100%}
 #panel .chip{background:var(--bg)}
 #panel .chip.on{background:var(--lav)}
 </style>
@@ -219,7 +231,7 @@ const dLabel = d => `${+d.slice(8)} ${MK[+d.slice(5, 7) - 1]}`;
 
 /* ================= Gegevens ================= */
 function emptyState() {
-  return { formaat: FORMAAT, versie: 1, settings: { spaarDag: 2, firstSaveMonth: curMonth(), hide: false, lastBackup: null }, categories: [], incomePosts: [], fixed: [], pots: [], tx: [], skips: {}, snapshots: {}, bank: { rules: [], seen: {}, pending: null } };
+  return { formaat: FORMAAT, versie: 1, settings: { spaarDag: 2, firstSaveMonth: curMonth(), hide: false, lastBackup: null }, categories: [], incomePosts: [], fixed: [], pots: [], tx: [], skips: {}, snapshots: {}, bank: { rules: [], seen: {}, pending: null }, inv: { assets: {}, tx: [], brokers: [], period: '1J', worker: '', done: {} } };
 }
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.formaat === FORMAAT) return migrate(s); } catch (e) { }
@@ -245,6 +257,10 @@ function migrate(s) {
     for (const r of s.bank.rules || []) if (r.amount === undefined) r.amount = null;
     s.bank.log = s.bank.log || [];
     s.settings.mig12 = true;
+  }
+  if (!s.settings.mig26) { // v26: beleggingsdashboard (tabblad Beleggen)
+    s.inv = Object.assign({ assets: {}, tx: [], brokers: [], period: '1J', worker: '', done: {} }, s.inv || {});
+    s.settings.mig26 = true;
   }
   return s;
 }
@@ -413,6 +429,7 @@ function importData(j, mode) {
     const mergeArr = (a, b) => { const ids = new Set(a.map(x => x.id)); for (const x of b) if (!ids.has(x.id)) a.push(x); };
     for (const k of ['categories', 'incomePosts', 'fixed', 'pots', 'tx']) mergeArr(S[k], inc[k]);
     for (const [m, l] of Object.entries(inc.skips || {})) S.skips[m] = [...new Set([...(S.skips[m] || []), ...l])];
+    if (inc.inv) { const I = inv(); Object.entries(inc.inv.assets || {}).forEach(([k, a]) => { if (!I.assets[k]) I.assets[k] = a; }); mergeArr(I.tx, inc.inv.tx || []); I.brokers = [...new Set([...I.brokers, ...(inc.inv.brokers || [])])]; if (!I.worker && inc.inv.worker) I.worker = inc.inv.worker; }
     if (inc.bank) { const b = bank(); mergeArr(b.rules, inc.bank.rules || []); Object.assign(b.seen, inc.bank.seen || {}); b.log = b.log || []; mergeArr(b.log, inc.bank.log || []); }
   } else S = inc;
   save(); runAutoSave();
@@ -482,12 +499,13 @@ function render() {
   document.body.classList.toggle('hide', !!(S && S.settings.hide));
   const app = document.getElementById('app');
   if (!S) { app.innerHTML = viewWelcome(); document.getElementById('nav').innerHTML = ''; return; }
-  const v = { start: viewStart, inkomsten: viewInkomsten, kosten: viewKosten, sparen: viewSparen, overzicht: viewOverzicht, instellingen: viewSettings, historiek: viewHistoriek, bank: viewBank }[ui.tab] || viewStart;
+  const v = { start: viewStart, inkomsten: viewInkomsten, kosten: viewKosten, sparen: viewSparen, overzicht: viewOverzicht, instellingen: viewSettings, historiek: viewHistoriek, bank: viewBank, beleg: viewBeleg }[ui.tab] || viewStart;
   app.innerHTML = v();
   renderNav();
+  if (ui.tab === 'beleg') invAfterRender(); else iCharts = [];
 }
 function renderNav() {
-  const it = [['start', 'home', 'Start'], ['inkomsten', 'wallet', 'Inkomsten'], ['kosten', 'list', 'Kosten'], ['+'], ['sparen', 'coin', 'Sparen'], ['overzicht', 'chart', 'Overzicht']];
+  const it = [['start', 'home', 'Start'], ['inkomsten', 'wallet', 'Inkomsten'], ['kosten', 'list', 'Kosten'], ['+'], ['sparen', 'coin', 'Sparen'], ['beleg', 'trend', 'Beleggen'], ['overzicht', 'chart', 'Overzicht']];
   document.getElementById('nav').innerHTML = it.map(([k, i, l]) => k === '+'
     ? `<button class="plus" data-a="add" aria-label="Toevoegen">${svg('plus', 28, '#1C2B33', 2.8)}</button>`
     : `<button class="${ui.tab === k || (k === 'sparen' && ui.tab === 'historiek') ? 'on' : ''}" data-a="tab" data-v="${k}">${svg(i, 24)}${l}</button>`).join('');
@@ -672,10 +690,17 @@ function viewKosten() {
   return `<div class="deco" style="width:200px;height:200px;background:#FFF1C9;top:-80px;right:-60px"></div><div class="wrap">${monthNav('Kosten')}${costCard(m)}${seg}${body}</div>`;
 }
 
+/* v27: een pot die gekoppeld is aan een broker (bv. Curvo) toont in Sparen de huidige marktwaarde van al zijn fondsen samen */
+function potMarket(p) { if (!potBroker(p)) return null; const bv = brokerValue(p.invBroker); return bv && bv.known && bv.value > 0 ? bv.value : null; }
+const potShown = p => { const mv = potMarket(p); return mv != null ? mv : potBalance(p); };
 function potItem(p) {
-  return `<button class="item" data-a="pot" data-v="${p.id}">${iconBox(potColor(p), 'coin')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(p.name)}</span><span class="ds">${p.monthly > 0 ? fmt(p.monthly) + ' / maand · automatisch op de ' + S.settings.spaarDag + 'e' : 'Geen vaste storting'}</span></div><span class="val">${A(potBalance(p))}</span>${svg('pen', 16, '#5B6B73')}</button>`;
+  const mv = potMarket(p);
+  let ds = p.monthly > 0 ? fmt(p.monthly) + ' / maand · automatisch op de ' + S.settings.spaarDag + 'e' : 'Geen vaste storting';
+  if (potBroker(p)) { const ts = Object.values(inv().assets).filter(a => grpOf(a) === p.invBroker).map(a => iMkt(a) && iMkt(a).at).filter(Boolean), t = ts.length ? new Date(Math.min(...ts)) : null;
+    ds = mv != null ? 'Marktwaarde · koersen van ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + (t.toDateString() !== new Date().toDateString() ? ', ' + dLabel(t.toISOString().slice(0, 10)) : '') : (workerBase() ? 'Marktwaarde nog niet opgehaald' : 'Worker-adres instellen voor de marktwaarde'); }
+  return `<button class="item" data-a="pot" data-v="${p.id}">${iconBox(potColor(p), potBroker(p) ? 'trend' : 'coin')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(p.name)}</span><span class="ds">${ds}</span></div><span class="val">${A(mv != null ? mv : potBalance(p))}</span>${svg('pen', 16, '#5B6B73')}</button>`;
 }
-const sumPots = ps => ps.reduce((a, p) => a + potBalance(p), 0);
+const sumPots = ps => ps.reduce((a, p) => a + potShown(p), 0); // v27: gekoppelde potten tellen met hun marktwaarde
 function viewSparen() {
   const tiles = GROUPS.map(g => `<div style="background:${g.color};border-radius:20px;padding:12px;color:#fff;display:flex;flex-direction:column;gap:4px;min-width:0"><span style="font-size:12px;font-weight:700">${g.name}</span><span class="f" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="amt">${fmt0(sumPots(S.pots.filter(p => p.group === g.id)))}</span></span></div>`).join('');
   const head = (g, sum) => `<div class="ghead"><span style="font-family:Fredoka,sans-serif;font-size:18px;font-weight:600"><i class="dot" style="background:${g.color}"></i>${g.name}</span><span class="f" style="color:var(--vio2)">${A(sum)}</span></div>`;
@@ -947,6 +972,7 @@ function viewSettings() {
 `, `${S.incomePosts.length} posten`],
     pots: ['Spaarpotten', 'coin', '#C93A80', () => `  <div class="card"><span class="h3">Spaarpotten</span>${S.pots.map(p => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="pot" data-v="${p.id}"><span>${esc(p.name)}<span class="ds"> · ${potLabel(p)}</span></span><span class="val">${A(potBalance(p))} ›</span></button>`).join('')}<button class="btn2" data-a="potnew">+ Nieuwe pot</button></div>
 `, `${S.pots.length} potten`],
+    inv: ['Beleggingen', 'trend', '#2E9E5B', () => invSettings(), `${Object.keys(inv().assets).length} beleggingen · ${inv().worker ? 'koersen automatisch' : 'geen Worker-adres'}`],
     bank: ['Bankuittreksels', 'bank', '#E8900C', () => bankSettings(), `${bank().pending ? bank().pending.items.length + ' bewegingen in de lijst · ' : ''}${bank().rules.length} onthouden toewijzingen`]
   };
   if (ui.sTab && SEC[ui.sTab]) { const [t, , , f] = SEC[ui.sTab];
@@ -961,7 +987,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 25 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 28 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -1069,6 +1095,7 @@ function sheetPot(id, preset, year) {
   <span class="h3">Instellingen van de pot</span>
   <label class="fld">Naam<input id="p-name" value="${esc(p.name)}"></label>
   <div class="grid2"><label class="fld">Onderdeel<select id="p-group">${placeOptions(placeOf(p))}</select></label><label class="fld">Per maand<input id="p-month" inputmode="decimal" value="${String(p.monthly || 0).replace('.', ',')}"></label></div>
+  ${p.group === 'eigen' ? `<label class="fld">Gekoppeld aan broker (tabblad Beleggen)<select id="p-broker"><option value="">– niet gekoppeld –</option>${iGroups().filter(g => g !== 'Overige').sort().map(g => `<option ${p.invBroker === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label><span class="hint">Gekoppeld: in Sparen toont de pot de huidige marktwaarde van alle fondsen van die broker samen. Wat je gestort hebt, zie je in Beleggen. Nieuwe stortingen naar deze pot worden in Beleggen automatisch ingeboekt, verdeeld volgens het deel (%) per fonds, aan de slotkoers van de dag van de storting.</span>` : ''}
   <div class="grid2"><button class="btn2" data-a="pinfosave">Bewaar</button><button class="btn2 red" data-a="pdel">Pot verwijderen</button></div>
   ${hist.length ? `<span class="h3">Historiek</span><div class="list">${hist.map(txRow).join('')}</div>` : ''}`, { id, reason: 'Waardeschommeling', year: year || +curMonth().slice(0, 4) });
 }
@@ -1564,7 +1591,8 @@ const actions = {
   hseries: v => { ui.hSeries = v; render(); },
   potyear: v => sheetPot(sheetState.id, null, (sheetState.year || +curMonth().slice(0, 4)) + +v),
   install: async () => { if (!installPrompt) return; installPrompt.prompt(); try { await installPrompt.userChoice; } catch (e) { } installPrompt = null; render(); },
-  tab: v => { if (v === 'instellingen') ui.sTab = null; ui.tab = v; ui.filter = null; window.scrollTo(0, 0); render(); },
+  tab: v => { if (v === 'instellingen') ui.sTab = null; if (v === 'beleg' && ui.tab === 'beleg') ui.inv = {}; ui.tab = v; ui.filter = null; window.scrollTo(0, 0); render();
+    if ((v === 'beleg' || v === 'sparen') && S && S.inv && workerBase()) { const ts = Object.values(S.inv.assets).map(a => iMkt(a) && iMkt(a).at || 0); if (!ts.length || Date.now() - Math.min(...ts) > 10 * 60e3) invRefresh(true); } },
   month: v => { ui.month = mAdd(ui.month, +v); ui.year = +ui.month.slice(0, 4); render(); },
   year: v => { ui.year += +v; render(); },
   ktab: v => { ui.kTab = v; render(); },
@@ -1602,7 +1630,8 @@ const actions = {
   potnew: v => sheetPot(null, v),
   preason: (v, el) => { sheetState.reason = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); },
   pbalsave: () => { const p = pot(sheetState.id); const nb = r2(parseAmt(val('p-bal'))); if (isNaN(nb)) { toast('Ongeldig bedrag'); return; } const d = r2(nb - potBalance(p)); if (d === 0) { closeSheet(); return; } S.tx.push({ id: uid(), type: 'correction', potId: p.id, date: todayStr(), amount: d, note: sheetState.reason }); save(); closeSheet(); toast('Stand aangepast'); render(); },
-  pinfosave: () => { const p = pot(sheetState.id); p.name = (val('p-name') || p.name).trim(); setPlace(p, val('p-group')); const mo = r2(parseAmt(val('p-month') || '0')); p.monthly = mo > 0 ? mo : 0; save(); closeSheet(); render(); },
+  pinfosave: () => { const p = pot(sheetState.id); p.name = (val('p-name') || p.name).trim(); setPlace(p, val('p-group'));
+    const pb = document.getElementById('p-broker'); if (pb) { const b = pb.value || null; if (b && b !== p.invBroker) p.invFrom = todayStr(); if (b) p.invBroker = b; else { delete p.invBroker; delete p.invFrom; } } const mo = r2(parseAmt(val('p-month') || '0')); p.monthly = mo > 0 ? mo : 0; save(); closeSheet(); render(); },
   pdel: () => { const p = pot(sheetState.id); if (!confirm(`Pot "${p.name}" en zijn historiek verwijderen?`)) return; S.pots = S.pots.filter(x => x !== p); S.tx = S.tx.filter(t => t.potId !== p.id); save(); closeSheet(); render(); },
   pnewsave: () => { const name = (val('p-name') || '').trim(); if (!name) { toast('Geef een naam'); return; } const day = S.settings.spaarDag; const fm = new Date().getDate() >= day ? mAdd(curMonth(), 1) : curMonth(); const mo = r2(parseAmt(val('p-month') || '0')); const np = { id: uid(), name, group: 'eigen', start: r2(parseAmt(val('p-start') || '0')) || 0, monthly: mo > 0 ? mo : 0, startDate: todayStr(), firstMonth: fm }; setPlace(np, val('p-group')); S.pots.push(np); save(); closeSheet(); render(); },
   income: v => {
@@ -1637,6 +1666,7 @@ function onChange(el) {
   const k = el.dataset.ch;
   if (k === 'catsel') { const c = cat(el.value); const s = document.getElementById('f-post'); if (s) s.innerHTML = (c?.posts || []).map(p => `<option>${esc(p)}</option>`).join('') + '<option value="">(geen)</option>'; }
   if (k === 'bcond') bCondUpdate();
+  if (k && k[0] === 'i') invChange(el);
   if (k === 'spaardag') { const d = Math.min(28, Math.max(1, +el.value || 2)); S.settings.spaarDag = d; save(); runAutoSave(); }
 }
 document.addEventListener('click', e => {
@@ -1646,6 +1676,443 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.ch) onChange(e.target); });
 document.addEventListener('input', e => { if (!e.target.dataset) return; if (e.target.dataset.in === 'bcond') bCondUpdate(); if (e.target.dataset.in === 'rulesearch') ruleFilter(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden || !S) return; if (runAutoSave()) render(); monthlyBackupPrompt(); });
+
+/* ================= Beleggen (v26) ================= */
+/* Beleggingsdashboard: beleggingen per broker, aankopen, actuele koersen en top 10.
+   Koersen komen van de eigen Cloudflare Worker van de gebruiker (adres in Instellingen → Beleggingen).
+   Naar die Worker gaan alleen fondssymbolen en ISIN-codes, nooit bedragen of namen. */
+const INVC = 'budgetplanner.invcache';
+const INV_PAL = ['#5B4BDB', '#FF8A4C', '#3D68D8', '#C93A80', '#2BB3E0', '#D99A1E', '#8C6CF0', '#2E9E5B'];
+P.trend = '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>';
+P.refresh = '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>';
+const inv = () => (S.inv = S.inv || { assets: {}, tx: [], brokers: [], period: '1J', worker: '', done: {} });
+let IM = {}; try { IM = JSON.parse(localStorage.getItem(INVC) || '{}'); } catch (e) { IM = {}; }
+const imSave = () => { try { localStorage.setItem(INVC, JSON.stringify(IM)); } catch (e) { } };
+const nfx = (v, d = 2) => new Intl.NumberFormat('nl-BE', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+const iPct = v => v == null || !isFinite(v) ? '–' : (v >= 0 ? '+' : '−') + nfx(Math.abs(v * 100)) + ' %';
+const iEur = v => v == null || isNaN(v) ? '–' : A(v, v < 0 ? '− ' : '');
+const iEurS = v => v == null || isNaN(v) ? '–' : A(v, v < 0 ? '− ' : '+ ');
+const iCls = v => v > 0 ? 'iup' : v < 0 ? 'idn' : '';
+const iQty = v => `<span class="amt">${nfx(v, v % 1 ? Math.min(4, (String(v).split('.')[1] || '').length) : 0)}</span>`;
+const iNum = s => { s = String(s ?? '').trim().replace(/\s/g, ''); if (!s) return NaN; if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); return Number(s); };
+const dUTC = s => Date.parse(s + 'T00:00:00Z');
+const dAdd = (s, n) => new Date(dUTC(s) + n * 864e5).toISOString().slice(0, 10);
+const dFull = s => s ? `${s.slice(8)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '';
+function isinOk(s) { if (!/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(s)) return false; const d = s.split('').map(c => /[A-Z]/.test(c) ? String(c.charCodeAt(0) - 55) : c).join(''); let sum = 0, dbl = true; for (let i = d.length - 2; i >= 0; i--) { let n = +d[i]; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; } return (10 - sum % 10) % 10 === +d[d.length - 1]; }
+const grpOf = a => (a.group || '').trim() || 'Overige';
+function syncBrokers() { const I = inv(); for (const a of Object.values(I.assets)) { const g = (a.group || '').trim(); if (g && !I.brokers.includes(g)) I.brokers.push(g); } }
+const iGroups = () => { syncBrokers(); const I = inv(); return [...new Set([...I.brokers, ...Object.values(I.assets).map(grpOf)])]; };
+const iColor = g => INV_PAL[iGroups().sort().indexOf(g) % INV_PAL.length] || INV_PAL[0];
+
+/* ---------- koersen ophalen via de Worker ---------- */
+const workerBase = () => String(inv().worker || '').trim().replace(/\/+$/, '');
+async function iApi(path) {
+  const b = workerBase(); if (!b) throw new Error('Geen Worker-adres ingesteld');
+  const r = await fetch(b + path, { cache: 'no-store' }); let j = null; try { j = await r.json(); } catch (e) { }
+  if (!r.ok) throw new Error((j && j.error) || ('Server antwoordt ' + r.status)); return j;
+}
+const PREF = ['BRU', 'AMS', 'PAR', 'GER', 'XETRA', 'FRA', 'MIL', 'LIS', 'DUB', 'VIE', 'EBS', 'MCE', 'STU', 'MUN', 'BER', 'DUS', 'HAM', 'LSE'];
+const rankQ = q => { const i = PREF.indexOf((q.exchange || '').toUpperCase()); return i < 0 ? 50 : i; };
+async function iSearch(isin) { const j = await iApi('/api/search?q=' + encodeURIComponent(isin)); return (j.quotes || []).filter(x => x.symbol && x.quoteType !== 'OPTION').sort((a, b) => rankQ(a) - rankQ(b)); }
+function iMinDate(isin) { let m = null; for (const t of inv().tx) if (!isin || t.isin === isin) if (!m || t.date < m) m = t.date; return m; }
+async function iChart(sym, from) {
+  const p1 = Math.floor(dUTC(dAdd(from, -10)) / 1000);
+  const j = await iApi('/api/chart?symbol=' + encodeURIComponent(sym) + '&period1=' + p1);
+  const r = j && j.chart && j.chart.result && j.chart.result[0];
+  if (!r) { const e = j && j.chart && j.chart.error; throw new Error(e ? (e.description || e.code) : 'Geen koersdata'); }
+  const m = r.meta || {}; let cur = m.currency || 'EUR', f = 1;
+  if (cur === 'GBp' || cur === 'GBX') { cur = 'GBP'; f = .01; }
+  const off = m.gmtoffset || 0, ts = r.timestamp || [], cl = (r.indicators && r.indicators.quote && r.indicators.quote[0] && r.indicators.quote[0].close) || [];
+  const map = new Map();
+  ts.forEach((t, i) => { if (cl[i] != null && isFinite(cl[i])) map.set(new Date((t + off) * 1000).toISOString().slice(0, 10), cl[i] * f); });
+  let price = m.regularMarketPrice != null ? m.regularMarketPrice * f : null, mDate = m.regularMarketTime ? new Date((m.regularMarketTime + off) * 1000).toISOString().slice(0, 10) : null;
+  if (price != null && mDate) map.set(mDate, price);
+  const hist = [...map.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1);
+  if (price == null && hist.length) { price = hist[hist.length - 1][1]; mDate = hist[hist.length - 1][0]; }
+  let prev = null; for (let i = hist.length - 1; i >= 0; i--) if (hist[i][0] < mDate) { prev = hist[i][1]; break; }
+  return { cur, price, prev, mDate, name: m.longName || m.shortName || '', exch: m.fullExchangeName || m.exchangeName || '', hist, at: Date.now() };
+}
+let iBusy = false, iLastErr = '';
+async function invRefresh(quiet) {
+  const I = inv(); const isins = Object.keys(I.assets);
+  if (iBusy || !isins.length || !workerBase()) return;
+  iBusy = true; iLastErr = ''; if (ui.tab === 'beleg') render();
+  const errs = [];
+  for (const isin of isins) { const a = I.assets[isin]; if (a.symbol) continue; try { const q = await iSearch(isin); if (q.length) { a.symbol = q[0].symbol; if (!a.name) a.name = q[0].longname || q[0].shortname || q[0].symbol; } } catch (e) { errs.push(isin + ': ' + e.message); } }
+  await Promise.all(isins.filter(i => I.assets[i].symbol).map(isin => { const a = I.assets[isin]; return iChart(a.symbol, iMinDate(isin) || dAdd(todayStr(), -365)).then(d => { IM[a.symbol] = d; a.cur = d.cur; }).catch(e => errs.push(a.symbol + ': ' + e.message)); }));
+  const curs = new Set(isins.map(i => I.assets[i].cur).filter(c => c && c !== 'EUR'));
+  await Promise.all([...curs].map(c => iChart(c + 'EUR=X', iMinDate() || dAdd(todayStr(), -365)).then(d => { IM['FX:' + c] = d; }).catch(e => errs.push('Wisselkoers ' + c + ': ' + e.message))));
+  imSave(); invAutoBook(); save(); iBusy = false; iLastErr = errs[0] || '';
+  if (ui.tab === 'beleg' || ui.tab === 'sparen') render();
+  if (errs.length && !quiet) toast('Niet alle koersen opgehaald');
+}
+
+/* ---------- berekeningen ---------- */
+function ffGet(hist) { let i = 0; return d => { if (!hist || !hist.length) return null; while (i + 1 < hist.length && hist[i + 1][0] <= d) i++; return hist[i][0] <= d ? hist[i][1] : hist[0][1]; }; }
+function fxOf(cur) { if (!cur || cur === 'EUR') return () => 1; const h = IM['FX:' + cur] && IM['FX:' + cur].hist; if (!h || !h.length) return () => NaN; return d => { let lo = 0, hi = h.length - 1; if (d < h[0][0]) return h[0][1]; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (h[mid][0] <= d) lo = mid; else hi = mid - 1; } return h[lo][1]; }; }
+const iTxOf = isin => inv().tx.filter(t => t.isin === isin).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1));
+const iCash = (t, fx) => t.type === 'F' ? 0 : t.type === 'V' ? -(t.qty * t.price - (t.costs || 0)) * fx(t.date) : (t.qty * t.price + (t.costs || 0)) * fx(t.date);
+const iMkt = a => a && a.symbol ? IM[a.symbol] : null;
+function iPos(isin) {
+  const a = inv().assets[isin], m = iMkt(a), fx = fxOf(a.cur), fxNow = fx(todayStr());
+  let qty = 0, cost = 0, realized = 0, fees = 0;
+  for (const t of iTxOf(isin)) { const f = fx(t.date);
+    if (t.type === 'F') { qty -= t.qty; fees += t.qty * t.price * f; }
+    else if (t.type === 'V') { const avg = qty ? cost / qty : 0, out = Math.min(t.qty, qty); realized += (t.qty * t.price - (t.costs || 0)) * f - avg * out; cost -= avg * out; qty -= t.qty; }
+    else { qty += t.qty; cost += (t.qty * t.price + (t.costs || 0)) * f; } }
+  if (Math.abs(qty) < 1e-9) qty = 0;
+  const value = m && m.price != null ? qty * m.price * fxNow : null;
+  return { isin, a, m, qty, cost, realized, fees, value, gain: value != null ? value - cost : null, gainPct: value != null && cost ? value / cost - 1 : null, day: m && m.prev != null ? qty * (m.price - m.prev) * fxNow : null, dayPct: m && m.prev ? m.price / m.prev - 1 : null, avg: qty ? cost / qty / (fxNow || 1) : null, none: !iTxOf(isin).length };
+}
+function iAgg(Ps) { const r = { value: 0, cost: 0, day: 0, realized: 0, fees: 0, n: 0, known: true }; for (const p of Ps) { if (p.qty > 0 && p.value == null) r.known = false; r.value += p.value || 0; r.cost += p.cost; r.day += p.day || 0; r.realized += p.realized; r.fees += p.fees; if (p.qty > 0) r.n++; } r.gain = r.value - r.cost; r.gainPct = r.cost ? r.gain / r.cost : null; r.dayPct = r.value - r.day ? r.day / (r.value - r.day) : null; return r; }
+/* Gemiddeld rendement per jaar: elke storting telt vanaf de dag dat ze gebeurde (geldgewogen) */
+function iAnn(isins) {
+  const fl = []; let first = null; const td = todayStr();
+  for (const i of isins) { const a = inv().assets[i], fx = fxOf(a.cur); for (const t of iTxOf(i)) { if (t.type === 'F') continue; fl.push([t.date, -iCash(t, fx)]); if (!first || t.date < first) first = t.date; } }
+  if (!first) return { v: null };
+  if ((dUTC(td) - dUTC(first)) / 864e5 < 365) return { v: null, short: true };
+  fl.push([td, isins.reduce((s, i) => s + (iPos(i).value || 0), 0)]);
+  const npv = r => fl.reduce((s, [d, c]) => s + c / Math.pow(1 + r, (dUTC(d) - dUTC(first)) / (365 * 864e5)), 0);
+  let lo = -0.99, hi = 10, flo = npv(lo); const fhi = npv(hi); if (!isFinite(flo) || !isFinite(fhi) || flo * fhi > 0) return { v: null };
+  for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = npv(m); if (Math.abs(fm) < 1e-7) return { v: m }; if (fm * flo > 0) { lo = m; flo = fm; } else hi = m; }
+  return { v: (lo + hi) / 2 };
+}
+const annTxt = r => r.v != null ? iPct(r.v) : r.short ? '< 1 jaar' : '–';
+function iSeries(isins) {
+  const first = isins.map(i => iMinDate(i)).filter(Boolean).sort()[0]; if (!first) return [];
+  const ds = new Set();
+  for (const i of isins) { const m = iMkt(inv().assets[i]); if (m) for (const [d] of m.hist) if (d >= first) ds.add(d); }
+  for (const t of inv().tx) if (isins.includes(t.isin)) ds.add(t.date);
+  const dates = [...ds].filter(d => d <= todayStr()).sort();
+  const st = isins.map(i => { const a = inv().assets[i], m = iMkt(a); return { px: ffGet(m && m.hist), fx: fxOf(a.cur), tx: iTxOf(i), k: 0, q: 0, inv: 0 }; });
+  const out = [];
+  for (const d of dates) { let v = 0, iv = 0, ok = true;
+    for (const s of st) { while (s.k < s.tx.length && s.tx[s.k].date <= d) { const t = s.tx[s.k++]; s.q += t.type === 'V' || t.type === 'F' ? -t.qty : t.qty; s.inv += iCash(t, s.fx); }
+      iv += s.inv; if (s.q) { const p = s.px(d), f = s.fx(d); if (p == null || !isFinite(f)) ok = false; else v += s.q * p * f; } }
+    if (ok) out.push([d, v, iv]); }
+  return out;
+}
+function iCut(arr, p) { if (!arr.length) return arr; const end = arr[arr.length - 1][0]; let from = null;
+  if (p === '1M') from = dAdd(end, -31); else if (p === '3M') from = dAdd(end, -92); else if (p === '1J') from = dAdd(end, -366); else if (p === 'YTD') from = end.slice(0, 4) + '-01-01'; else if (p === '5J') from = dAdd(end, -1827);
+  if (!from) return arr; const i = arr.findIndex(x => x[0] >= from); if (i < 0) return arr.slice(-1); return arr.slice(Math.max(0, i - 1)); }
+const iClose = (isin, d) => { const m = iMkt(inv().assets[isin]); if (!m || !d) return null; let v = null; for (const r of m.hist) { if (r[0] <= d) v = r[1]; else break; } return v; };
+
+/* ---------- koppeling met spaarpotten ---------- */
+const potBroker = p => p && p.invBroker ? p.invBroker : null;
+function brokerValue(g) { const ps = Object.keys(inv().assets).filter(i => grpOf(inv().assets[i]) === g).map(iPos); return ps.length ? iAgg(ps) : null; }
+/* Stortingen naar een gekoppelde pot die nog over de fondsen verdeeld moeten worden */
+function invPending() {
+  const I = inv(); I.done = I.done || {}; const out = [];
+  for (const p of S.pots) { const g = potBroker(p); if (!g) continue;
+    for (const t of S.tx) if (t.potId === p.id && t.type === 'save' && t.date >= (p.invFrom || '9999') && !I.done[t.id]) out.push({ t, p, g }); }
+  return out.sort((a, b) => a.t.date < b.t.date ? -1 : 1);
+}
+
+/* v28: stortingen naar een gekoppelde pot automatisch inboeken, verdeeld volgens het deel (%) per fonds (Curvo: 80/20),
+   aan de slotkoers van de dag van de storting. Lukt pas als de koers van die dag gekend is; tot dan blijft de kaart staan. */
+function invAutoBook() {
+  if (!S || !S.inv) return false; const I = inv(); let n = 0;
+  for (const x of invPending()) {
+    const list = Object.keys(I.assets).filter(i => grpOf(I.assets[i]) === x.g && I.assets[i].plan && (I.assets[i].split || 0) > 0);
+    const tot = list.reduce((s, i) => s + I.assets[i].split, 0); if (!list.length || !tot) continue;
+    if (!list.every(i => { const m = iMkt(I.assets[i]); return m && m.mDate >= x.t.date; })) continue;
+    const rows = list.map(i => ({ i, c: iClose(i, x.t.date) })); if (rows.some(r => !r.c)) continue;
+    for (const r of rows) I.tx.push({ id: uid(), isin: r.i, type: 'K', date: x.t.date, qty: +(x.t.amount * I.assets[r.i].split / tot / r.c).toFixed(6), price: +r.c.toFixed(4), costs: 0, potTx: x.t.id, auto: true });
+    I.done[x.t.id] = true; n++;
+  }
+  if (n) { save(); toast(n === 1 ? 'Storting automatisch ingeboekt' : n + ' stortingen automatisch ingeboekt'); }
+  return n > 0;
+}
+
+/* ---------- grafiek ---------- */
+function iShort(v) { const a = Math.abs(v); if (a >= 1e6) return nfx(v / 1e6, 1) + 'M'; if (a >= 1e4) return nfx(v / 1e3, 0) + 'k'; if (a >= 1e3) return nfx(v / 1e3, 1) + 'k'; return nfx(v, a < 10 ? 2 : 0); }
+let iCharts = [];
+function iChartBox(data, lines) { const id = 'ich' + iCharts.length; iCharts.push({ id, data, lines }); return `<div class="ichart" id="${id}"><svg></svg><div class="itip"></div></div>`; }
+function invAfterRender() { const list = iCharts; iCharts = []; for (const c of list) { const el = document.getElementById(c.id); if (el) iDraw(el, c.data, c.lines); } }
+function iDraw(box, data, lines) {
+  const svgEl = box.querySelector('svg'), tip = box.querySelector('.itip');
+  const W = box.clientWidth || 320, H = box.clientHeight || 190, hide = S.settings.hide, padL = hide ? 2 : 42, padR = 4, padT = 16, padB = 20;
+  svgEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  if (data.length < 2) { svgEl.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="currentColor" opacity=".75" font-size="14">${workerBase() ? 'Nog te weinig koersdata' : 'Stel eerst je Worker-adres in'}</text>`; return; }
+  let lo = Infinity, hi = -Infinity; for (const r of data) for (const l of lines) { const v = r[l.i]; if (v != null && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  if (lo === hi) { lo -= 1; hi += 1; } const sp = (hi - lo) * .08; lo -= sp; hi += sp;
+  const t0 = dUTC(data[0][0]), t1 = dUTC(data[data.length - 1][0]);
+  const X = d => padL + (dUTC(d) - t0) / (t1 - t0 || 1) * (W - padL - padR), Y = v => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+  let g = '<defs><linearGradient id="igf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>';
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v); g += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="currentColor" opacity=".14"/>`; if (!hide) g += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".8">${esc(iShort(v))}</text>`; }
+  const n = Math.min(3, data.length); for (let k = 0; k < n; k++) { const r = data[Math.round(k * (data.length - 1) / (n - 1 || 1))]; g += `<text x="${X(r[0])}" y="${H - 4}" text-anchor="${k === 0 ? 'start' : k === n - 1 ? 'end' : 'middle'}" font-size="11" fill="currentColor" opacity=".8">${esc(dLabel(r[0]))} ${r[0].slice(2, 4)}</text>`; }
+  for (const l of lines) { let p = ''; for (const r of data) { const v = r[l.i]; if (v == null || !isFinite(v)) continue; p += (p ? 'L' : 'M') + X(r[0]).toFixed(1) + ' ' + Y(v).toFixed(1); }
+    if (l.fill) g += `<path d="${p}L${X(data[data.length - 1][0]).toFixed(1)} ${H - padB}L${X(data[0][0]).toFixed(1)} ${H - padB}Z" fill="url(#igf)"/>`;
+    g += `<path d="${p}" fill="none" stroke="${l.color}" stroke-width="${l.w || 2.6}" stroke-linejoin="round" stroke-linecap="round" ${l.dash ? 'stroke-dasharray="4 5"' : ''}/>`; }
+  g += `<line class="cx" y1="${padT}" y2="${H - padB}" stroke="currentColor" opacity="0"/>` + lines.map(l => `<circle class="cd" r="4.5" fill="${l.color}" opacity="0"/>`).join('');
+  svgEl.innerHTML = g;
+  const cx = svgEl.querySelector('.cx'), dots = svgEl.querySelectorAll('.cd');
+  const move = e => { const r = svgEl.getBoundingClientRect(), x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    const t = t0 + (x - padL) / (W - padL - padR) * (t1 - t0); let a = 0, b = data.length - 1; while (a < b) { const m = (a + b) >> 1; if (dUTC(data[m][0]) < t) a = m + 1; else b = m; }
+    if (a > 0 && Math.abs(dUTC(data[a - 1][0]) - t) < Math.abs(dUTC(data[a][0]) - t)) a--;
+    const row = data[a], px = X(row[0]); cx.setAttribute('x1', px); cx.setAttribute('x2', px); cx.setAttribute('opacity', '.5');
+    lines.forEach((l, k) => { const v = row[l.i]; if (v != null && isFinite(v)) { dots[k].setAttribute('cx', px); dots[k].setAttribute('cy', Y(v)); dots[k].setAttribute('opacity', '1'); } });
+    tip.textContent = dFull(row[0]) + ' · ' + lines.map(l => l.label + ' ' + (hide && l.money ? '•••' : l.money ? fmt(row[l.i]) : nfx(row[l.i]))).join(' · '); tip.style.display = 'block';
+    const tw = tip.offsetWidth; tip.style.left = Math.max(tw / 2, Math.min(W - tw / 2, px)) + 'px'; };
+  const end = () => { tip.style.display = 'none'; cx.setAttribute('opacity', '0'); dots.forEach(d => d.setAttribute('opacity', '0')); };
+  svgEl.onpointermove = move; svgEl.onpointerdown = move; svgEl.onpointerleave = end; svgEl.onpointerup = e => { if (e.pointerType !== 'mouse') setTimeout(end, 1600); };
+}
+function iSpark(arr) { if (arr.length < 2) return ''; const vs = arr.map(r => r[1]); let lo = Math.min(...vs), hi = Math.max(...vs); if (lo === hi) { lo -= 1; hi += 1; }
+  const p = arr.map((r, i) => (i ? 'L' : 'M') + (i / (arr.length - 1) * 60).toFixed(1) + ' ' + (2 + (1 - (r[1] - lo) / (hi - lo)) * 22).toFixed(1)).join('');
+  return `<svg width="60" height="26" viewBox="0 0 60 26" style="flex:none"><path d="${p}" fill="none" stroke="${vs[vs.length - 1] >= vs[0] ? '#2E9E5B' : '#D64545'}" stroke-width="1.8" stroke-linecap="round"/></svg>`; }
+
+/* ---------- schermen ---------- */
+const iPeriod = () => `<div class="chips iper">${['1M', '3M', 'YTD', '1J', '5J', 'Alles'].map(p => `<button class="chip ${inv().period === p ? 'on' : ''}" data-a="iper" data-v="${p}">${p}</button>`).join('')}</div>`;
+const iTile = (lbl, v, tintV) => `<div class="tile ${tintV == null ? '' : tintV > 0 ? 'tup' : tintV < 0 ? 'tdn' : ''}"><span>${lbl}</span><span>${v}</span></div>`;
+function iHero(label, A_, ser, color) {
+  let pr = ''; if (ser.length > 1) { const x = ser[0], y = ser[ser.length - 1], v = (y[1] - x[1]) - (y[2] - x[2]); pr = `<span style="font-size:13.5px;font-weight:700;position:relative"><b class="${v >= 0 ? 'hup' : 'hdn'}">${iEurS(v)}</b> resultaat in deze periode</span>`; }
+  return `<div class="hero" style="background:${color || '#5B4BDB'}"><div class="deco" style="width:150px;height:150px;background:rgba(255,255,255,.10);right:-40px;top:-50px"></div>
+  <button class="eye" data-a="hide" aria-label="${S.settings.hide ? 'Bedragen tonen' : 'Bedragen verbergen'}">${svg(S.settings.hide ? 'eyeoff' : 'eye', 22)}</button>
+  <div style="display:flex;flex-direction:column;gap:6px;position:relative"><span style="font-size:14px;font-weight:700">${esc(label)}</span><span class="big">${A_.known === false && !A_.value ? '–' : A(A_.value)}</span>
+  <span class="ipill ${A_.day > 0 ? 'hup' : A_.day < 0 ? 'hdn' : ''}">${A_.day >= 0 ? '▲' : '▼'} ${iEurS(A_.day)} · ${iPct(A_.dayPct)} vandaag</span></div>
+  <div class="tiles g4">${iTile('Ingelegd', A(A_.cost))}${iTile('Winst / verlies', iEurS(A_.gain), A_.gain)}${iTile('Totaal rendement', iPct(A_.gainPct), A_.gain)}${iTile('Gem. per jaar', annTxt(A_.ann || {}), (A_.ann || {}).v)}</div>
+  ${iPeriod()}${iChartBox(ser, [{ i: 2, color: 'rgba(255,255,255,.65)', label: 'Ingelegd', money: true, dash: true, w: 1.6 }, { i: 1, color: '#fff', label: 'Waarde', money: true, fill: true }])}
+  <div style="display:flex;gap:14px;font-size:12.5px;font-weight:700;position:relative"><span><i class="dot" style="background:#fff"></i> Waarde</span><span><i class="dot" style="background:rgba(255,255,255,.6)"></i> Netto ingelegd</span></div>${pr}</div>`;
+}
+function iStale() {
+  if (!workerBase()) return `<button class="banner" data-a="isetup" style="border:0;text-align:left">${svg('gear', 20)}<span>Stel je Worker-adres in om koersen automatisch op te halen. Tik hier.</span></button>`;
+  const ts = Object.values(inv().assets).map(a => iMkt(a) && iMkt(a).at).filter(Boolean);
+  const t = ts.length ? new Date(Math.min(...ts)) : null;
+  return `<div class="line" style="padding:0 4px"><span class="hint">${iBusy ? 'Koersen ophalen…' : t ? 'Koersen van ' + pad(t.getHours()) + ':' + pad(t.getMinutes()) + (t.toDateString() !== new Date().toDateString() ? ', ' + dLabel(t.toISOString().slice(0, 10)) : '') : 'Nog geen koersen'}${iLastErr && !iBusy ? ' · ' + esc(iLastErr) : ''}</span><button class="mini" data-a="irefresh">${svg('refresh', 14)} Vernieuwen</button></div>`;
+}
+function iPosList(Ps) {
+  return `<div class="list">${Ps.map(p => { const a = p.a, r = p.none ? null : iAnn([p.isin]);
+    return `<button class="item" data-a="iasset" data-v="${esc(p.isin)}">${iconBox(iColor(grpOf(a)), 'trend')}<div class="grow"><span class="nm" style="white-space:nowrap">${esc(a.name || a.symbol || p.isin)}</span><span class="ds">${a.plan ? 'Maandelijks' : 'Eenmalig'} · ${p.none ? 'nog geen aankopen' : p.qty > 0 ? iQty(p.qty) + ' st.' : 'verkocht'}</span></div>
+    ${iSpark(p.m ? p.m.hist.slice(-60) : [])}<div style="display:flex;flex-direction:column;align-items:flex-end;gap:1px">${p.none ? '<span class="ds" style="color:var(--vio)">+ aankoop</span>' : `<span class="val">${p.qty > 0 ? (p.value != null ? A(p.value) : '–') : '–'}</span><span class="ds ${iCls(p.qty > 0 ? p.gain : p.realized)}">${p.qty > 0 ? iPct(p.gainPct) : iEurS(p.realized)}</span>${r && r.v != null ? `<span class="ds ${iCls(r.v)}" style="font-size:11.5px">${iPct(r.v)}/jaar</span>` : ''}`}</div></button>`; }).join('')}</div>`;
+}
+function viewBeleg() {
+  const I = inv(), v = ui.inv || {};
+  if (v.a && I.assets[v.a]) return viewBelegAsset(v.a);
+  if (v.g && iGroups().includes(v.g)) return viewBelegGroup(v.g);
+  const isins = Object.keys(I.assets);
+  const head = `<div class="head"><div class="t"><span class="sub">Beleggingen</span><span class="h1">Portefeuille</span></div><div class="row-btns"><button class="pill" data-a="iaddasset">${svg('plus', 16)}Belegging</button></div></div>`;
+  if (!isins.length) return `<div class="deco" style="width:210px;height:210px;background:#ECEAFF;top:-90px;right:-60px"></div><div class="wrap">${head}${iStale()}
+    <div class="card" style="text-align:center;align-items:center;padding:24px 18px">${iconBox('#5B4BDB', 'trend')}<span class="h2">Nog geen beleggingen</span><span class="hint">Voeg een ISIN-code toe, of lees je bestaande beleggingsoverzicht in.</span>
+    <button class="btn" data-a="iaddasset">Belegging toevoegen</button><button class="btn2" data-a="iimport">Beleggingsbestand inlezen</button></div></div>`;
+  const Ps = isins.map(iPos), A_ = iAgg(Ps); A_.ann = iAnn(isins);
+  const G = iGroups().map(g => { const ps = Ps.filter(p => grpOf(p.a) === g), Ag = iAgg(ps); Ag.ann = iAnn(ps.map(p => p.isin)); return { g, ps, A: Ag, color: iColor(g) }; }).sort((x, y) => y.A.value - x.A.value);
+  const ser = iCut(iSeries(isins), I.period), tot = A_.value || 1, by = ui.invBy || 'g';
+  const items = by === 'g' ? G.filter(x => x.A.value > 0).map(x => ({ n: x.g, v: x.A.value, c: x.color })) : Ps.filter(p => p.value > 0).sort((x, y) => y.value - x.value).map(p => ({ n: p.a.name || p.a.symbol, v: p.value, c: iColor(grpOf(p.a)) }));
+  const pend = invPending();
+  return `<div class="deco" style="width:210px;height:210px;background:#ECEAFF;top:-90px;right:-60px"></div><div class="wrap">${head}${iStale()}
+  ${pend.map(x => `<button class="banner" data-a="ipend" data-v="${x.t.id}" style="border:0;text-align:left;background:#E3F6EC">${svg('coin', 20)}<span>Storting ${esc(x.p.name)} van ${dLabel(x.t.date)}: ${A(x.t.amount)} ${Object.values(inv().assets).some(a => grpOf(a) === x.g && a.plan && a.split > 0) ? 'wordt automatisch ingeboekt zodra de koers van die dag gekend is' : 'kan niet automatisch ingeboekt worden: vul bij je fondsen het deel van de storting (%) in'}. Tik om het zelf te doen.</span></button>`).join('')}
+  ${iHero('Totale portefeuille', A_, ser)}
+  <div class="card"><div class="line"><span class="h3">Verdeling</span><div class="seg" style="grid-template-columns:1fr 1fr;width:190px"><button class="${by === 'g' ? 'on' : ''}" data-a="iby" data-v="g">Broker</button><button class="${by === 'a' ? 'on' : ''}" data-a="iby" data-v="a">Belegging</button></div></div>
+  <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;gap:3px">${items.map(x => `<div style="width:${x.v / tot * 100}%;background:${x.c};border-radius:3px"></div>`).join('')}</div>
+  <div class="legend">${items.map(x => `<div><i class="dot" style="background:${x.c}"></i><span>${esc(x.n)}</span><span class="val" style="font-size:14px">${A(x.v)}</span><span class="ds" style="width:38px;text-align:right">${nfx(x.v / tot * 100, 0)} %</span></div>`).join('')}</div></div>
+  <div class="line"><span class="h2">Per broker / bank</span><button class="mini" data-a="ibroker">+ Broker</button></div>
+  <div class="list">${G.map(x => `<button class="item" data-a="igroup" data-v="${esc(x.g)}"><div class="ico" style="background:${x.color};color:#fff;font-family:Fredoka,sans-serif;font-weight:600;font-size:19px">${esc(x.g.slice(0, 1).toUpperCase())}</div><div class="grow"><span class="nm">${esc(x.g)}</span><span class="ds">${x.ps.length ? x.A.n + ' ' + (x.A.n === 1 ? 'belegging' : 'beleggingen') + ' · ' + nfx(x.A.value / tot * 100, 0) + ' % van totaal' : 'Nog geen beleggingen'}</span></div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:1px">${x.ps.length ? `<span class="val">${A(x.A.value)}</span><span class="ds ${iCls(x.A.gain)}">${iPct(x.A.gainPct)}</span>${x.A.ann.v != null ? `<span class="ds ${iCls(x.A.ann.v)}" style="font-size:11.5px">${iPct(x.A.ann.v)}/jaar</span>` : ''}` : '<span class="ds" style="color:var(--vio)">+ ISIN</span>'}</div></button>`).join('')}</div>
+  ${A_.fees ? `<span class="hint" style="text-align:center">Kosten betaald met stuks: ${A(A_.fees)}. Die zitten al in je winst.</span>` : ''}
+  ${A_.realized ? `<span class="hint" style="text-align:center">Gerealiseerd op verkopen: <b class="${iCls(A_.realized)}">${iEurS(A_.realized)}</b></span>` : ''}
+  <span class="hint" style="text-align:center">Gemiddeld rendement per jaar houdt rekening met wanneer je elke storting deed. Voor beleggingen van minder dan een jaar toont de app het niet.</span>
+  </div>`;
+}
+function viewBelegGroup(g) {
+  const I = inv(), isins = Object.keys(I.assets).filter(i => grpOf(I.assets[i]) === g);
+  const Ps = isins.map(iPos).sort((x, y) => (y.value || 0) - (x.value || 0)), A_ = iAgg(Ps); A_.ann = iAnn(isins);
+  const pots = S.pots.filter(p => potBroker(p) === g);
+  const head = `<div class="head"><button class="ibtn" data-a="iback" aria-label="Terug">${svg('left', 20)}</button><span class="h1" style="font-size:24px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(g)}</span><button class="ibtn" data-a="iaddasset" data-v="${esc(g)}" aria-label="ISIN toevoegen">${svg('plus', 20)}</button></div>`;
+  const manage = `<div class="card"><span class="h3">Broker beheren</span>
+    ${g !== 'Overige' ? `<div class="line"><span>Naam<span class="ds"> · ${esc(g)}</span></span><button class="mini" data-a="ibroker" data-v="${esc(g)}">Wijzig</button></div>` : ''}
+    <div class="line"><span>ISIN toevoegen</span><button class="mini" data-a="iaddasset" data-v="${esc(g)}">+ ISIN</button></div>
+    <div class="line"><span>Gekoppelde spaarpot<span class="ds"> · ${pots.length ? pots.map(p => esc(p.name)).join(', ') : 'geen'}</span></span><button class="mini" data-a="tab" data-v="sparen">Sparen ›</button></div>
+    ${g !== 'Overige' ? `<div class="line"><span>Broker verwijderen</span><button class="mini red" data-a="ibrokerdel" data-v="${esc(g)}">Wis</button></div>` : ''}</div>`;
+  if (!isins.length || Ps.every(p => p.none)) return `<div class="wrap">${head}<div class="empty">${isins.length ? 'Nog geen aankopen. Tik op een belegging om een aankoop toe te voegen.' : 'Nog geen beleggingen bij ' + esc(g) + '.'}</div>${isins.length ? iPosList(Ps) : `<button class="btn" data-a="iaddasset" data-v="${esc(g)}">ISIN toevoegen</button>`}${manage}</div>`;
+  const ser = iCut(iSeries(isins), I.period);
+  return `<div class="wrap">${head}${iStale()}${iHero(g + ' · ' + A_.n + ' ' + (A_.n === 1 ? 'belegging' : 'beleggingen') + ' samen', A_, ser, iColor(g))}
+  <div class="line"><span class="h2">Beleggingen</span></div>${iPosList(Ps)}
+  ${A_.fees ? `<span class="hint" style="text-align:center">Kosten betaald met stuks: ${A(A_.fees)}</span>` : ''}${manage}</div>`;
+}
+function viewBelegAsset(isin) {
+  const I = inv(), p = iPos(isin), a = p.a, m = p.m, g = grpOf(a), all = iSeries([isin]), ser = iCut(all, I.period), mode = ui.invMode || 'w';
+  const px = m ? iCut(m.hist.filter(r => r[0] >= (all[0] ? all[0][0] : '0')), I.period) : [];
+  const tx = iTxOf(isin).reverse(), ann = iAnn([isin]), top = a.top || [], mx = Math.max(...top.map(x => x.pct || 0), 1);
+  const showAll = ui.invAllTx;
+  return `<div class="wrap"><div class="head"><button class="ibtn" data-a="iback" aria-label="Terug">${svg('left', 20)}</button><span class="h1" style="font-size:21px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(a.name || a.symbol || isin)}</span><button class="ibtn" data-a="itx" aria-label="Transactie toevoegen">${svg('plus', 20)}</button></div>
+  ${iStale()}
+  <div class="hero" style="background:${iColor(g)}"><div class="deco" style="width:150px;height:150px;background:rgba(255,255,255,.10);right:-40px;top:-50px"></div>
+  <button class="eye" data-a="hide" aria-label="Bedragen verbergen">${svg(S.settings.hide ? 'eyeoff' : 'eye', 22)}</button>
+  <div style="display:flex;flex-direction:column;gap:6px;position:relative"><span style="font-size:14px;font-weight:700">${esc(g)} · ${esc(isin)}</span><span class="big">${p.qty > 0 && p.value != null ? A(p.value) : '–'}</span>
+  <span class="ipill ${p.dayPct > 0 ? 'hup' : p.dayPct < 0 ? 'hdn' : ''}">${m ? 'Koers ' + esc((a.cur && a.cur !== 'EUR' ? a.cur + ' ' : '€ ') + nfx(m.price, m.price < 10 ? 3 : 2)) + ' · ' : ''}${iPct(p.dayPct)}</span></div>
+  <div class="tiles">${iTile('Stuks', p.qty ? iQty(p.qty) : '0')}${iTile('Gem. prijs', p.avg != null ? A(p.avg) : '–')}${iTile('Ingelegd', A(p.cost))}${iTile('Winst / verlies', iEurS(p.gain), p.gain)}${iTile('Rendement', iPct(p.gainPct), p.gain)}${iTile('Per jaar', annTxt(ann), ann.v)}</div>
+  <div class="seg" style="grid-template-columns:1fr 1fr;background:rgba(255,255,255,.18);position:relative"><button class="${mode === 'w' ? 'on' : ''}" data-a="imode" data-v="w" style="color:#fff">Waarde</button><button class="${mode === 'k' ? 'on' : ''}" data-a="imode" data-v="k" style="color:#fff">Koers</button></div>
+  ${iPeriod()}${mode === 'w' ? iChartBox(ser, [{ i: 2, color: 'rgba(255,255,255,.65)', label: 'Ingelegd', money: true, dash: true, w: 1.6 }, { i: 1, color: '#fff', label: 'Waarde', money: true, fill: true }]) : iChartBox(px, [{ i: 1, color: '#fff', label: 'Koers', fill: true }])}</div>
+  <div class="line"><span class="h2">Transacties</span><span class="ds">${tx.length}</span></div>
+  <div class="list">${tx.length ? tx.slice(0, showAll ? 1e4 : 10).map(t => `<button class="item" data-a="itx" data-v="${esc(t.id)}">${iconBox(t.type === 'K' ? '#2E9E5B' : t.type === 'V' ? '#D64545' : '#8A94A6', t.type === 'K' ? 'plus' : 'minus')}<div class="grow"><span class="nm">${t.type === 'K' ? (t.auto ? 'Aankoop (automatisch)' : 'Aankoop') : t.type === 'V' ? 'Verkoop' : 'Kosten'}</span><span class="ds">${dLabel(t.date)} ${t.date.slice(0, 4)} · ${iQty(t.qty)} st. aan ${nfx(t.price, t.price < 10 ? 3 : 2)}</span></div><span class="val">${t.type === 'F' ? A(t.qty * t.price, '− ') : A(t.qty * t.price + (t.type === 'V' ? -1 : 1) * (t.costs || 0))}</span></button>`).join('') : '<div class="empty">Nog geen transacties. Tik op + om een aankoop toe te voegen.</div>'}</div>
+  ${tx.length > 10 && !showAll ? `<button class="btn2" data-a="ialltx">Alle ${tx.length} transacties tonen</button>` : ''}
+  <div class="line"><span class="h2">Top 10 bedrijven</span><button class="mini" data-a="itopedit">Zelf aanpassen</button></div>
+  <div class="card">${top.length ? top.slice(0, 10).map((x, i) => `<div style="display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;align-items:center"><span class="ds" style="font-weight:800">${i + 1}</span><div style="min-width:0"><div class="nm" style="font-size:14px;white-space:nowrap">${esc(x.name)}</div><div class="bar" style="height:6px;margin-top:4px"><div style="width:${((x.pct || 0) / mx * 100).toFixed(1)}%"></div></div></div><span class="val" style="font-size:14px">${x.pct != null ? nfx(x.pct) + ' %' : '–'}</span></div>`).join('') + `<span class="hint">${a.topManual ? 'Zelf ingevuld' : 'Bron: Yahoo Finance'}${a.topAt ? ' · ' + dFull(new Date(a.topAt).toISOString().slice(0, 10)) : ''}</span>`
+    : `<span class="hint">${iTopBusy === a.symbol ? 'Samenstelling ophalen…' : (a.topErr ? 'Niet automatisch gevonden (' + esc(a.topErr) + '). ' : 'Nog geen gegevens. ') + 'Tik op "Zelf aanpassen" om de top 10 in te vullen.'}</span>`}
+    ${a.symbol && workerBase() && !a.topManual ? `<button class="btn2" data-a="itopload">Top 10 ${top.length ? 'vernieuwen' : 'ophalen'}</button>` : ''}</div>
+  <div class="card"><span class="h3">Instellingen</span>
+  <div class="line"><span>Naam<span class="ds"> · ${esc(a.name || '')}</span></span><button class="mini" data-a="iname">Wijzig</button></div>
+  <label class="fld">Broker / bank<select data-ch="igroup">${iBrokerOpts(a.group || '')}</select></label>
+  <label class="line" style="cursor:pointer"><span>Maandelijkse storting<span class="ds"> · ${a.plan ? 'staat in het maandformulier' : 'eenmalige belegging'}</span></span><input type="checkbox" data-ch="iplan" ${a.plan ? 'checked' : ''} style="width:24px;height:24px;accent-color:var(--vio)"></label>
+  ${a.plan ? `<label class="fld">Deel van de maandelijkse storting (%)<input inputmode="decimal" data-ch="isplit" value="${a.split != null ? String(a.split).replace('.', ',') : ''}" placeholder="bv. 80"></label>` : ''}
+  <div class="line"><span>Notering<span class="ds"> · ${esc(a.symbol || 'nog niet gekozen')}${m && m.exch ? ' · ' + esc(m.exch) : ''}</span></span><button class="mini" data-a="iaddasset" data-v="#edit">Wijzig</button></div>
+  <button class="btn2 red" data-a="iassetdel">Belegging verwijderen</button></div>
+  </div>`;
+}
+const iBrokerOpts = cur => `<option value="">– geen broker –</option>${(syncBrokers(), [...inv().brokers].sort((a, b) => a.localeCompare(b))).map(b => `<option value="${esc(b)}" ${b === cur ? 'selected' : ''}>${esc(b)}</option>`).join('')}<option value="__new">+ Nieuwe broker…</option>`;
+
+/* ---------- top 10 ---------- */
+let iTopBusy = null;
+async function iTopLoad(isin, force) {
+  const a = inv().assets[isin]; if (!a || !a.symbol || !workerBase()) return; iTopBusy = a.symbol; render();
+  try { const j = await iApi('/api/holdings?symbol=' + encodeURIComponent(a.symbol)); const h = (j.holdings || []).filter(x => x.name); if (!h.length) throw new Error('geen posities bij Yahoo'); a.top = h.slice(0, 10).map(x => ({ name: x.name, pct: x.pct })); a.topManual = false; a.topErr = null; }
+  catch (e) { a.topErr = e.message; if (force) toast('Ophalen mislukt: ' + e.message); }
+  a.topAt = Date.now(); iTopBusy = null; save(); render();
+}
+
+/* ---------- bladen ---------- */
+function sheetIAsset(group, edit) {
+  const a = edit ? inv().assets[edit] : null;
+  openSheet(`<span class="h2">${edit ? 'Notering wijzigen' : 'Belegging toevoegen'}</span>
+  <label class="fld">ISIN-code<input id="i-isin" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="12" placeholder="bv. IE00B4L5Y983" value="${esc(edit || '')}" ${edit ? 'readonly' : ''}></label>
+  ${edit ? '' : `<label class="fld">Broker / bank<select id="i-grp" data-ch="igrpnew">${iBrokerOpts(group && group !== 'Overige' ? group : '')}</select></label><input id="i-grpn" class="iinp" placeholder="Naam van de nieuwe broker" style="display:none">
+  <label class="line" style="cursor:pointer"><span>Ik stort hier maandelijks in</span><input type="checkbox" id="i-plan" style="width:24px;height:24px;accent-color:var(--vio)"></label>`}
+  <button class="btn2" data-a="isearch">${workerBase() ? 'Zoeken' : 'Verder'}</button><div id="i-res" style="display:flex;flex-direction:column;gap:8px"></div>`, { edit, group });
+  if (edit) actions.isearch();
+}
+function sheetITx(isin, id) {
+  const a = inv().assets[isin], t = id ? inv().tx.find(x => x.id === id) : null, type = t ? t.type : 'K';
+  openSheet(`<span class="h2">${t ? 'Transactie wijzigen' : 'Nieuwe transactie'}</span><span class="ds">${esc(a.name || a.symbol || isin)}</span>
+  <div class="seg" style="grid-template-columns:1fr 1fr 1fr" id="i-ty">${[['K', 'Aankoop'], ['V', 'Verkoop'], ['F', 'Kosten']].map(([k, l]) => `<button class="${type === k ? 'on' : ''}" data-a="itype" data-v="${k}">${l}</button>`).join('')}</div>
+  <span class="hint" id="i-fh" style="${type === 'F' ? '' : 'display:none'}">Kosten die betaald worden door stuks te verkopen (zoals bij Curvo). Vul het aantal verkochte stuks en de koers in.</span>
+  <label class="fld">Datum<input type="date" id="i-d" max="${todayStr()}" value="${esc(t ? t.date : todayStr())}" data-ch="itxsum"></label>
+  <div class="grid2"><label class="fld">Aantal stuks<input id="i-q" inputmode="decimal" value="${t ? String(t.qty).replace('.', ',') : ''}" data-ch="itxsum"></label><label class="fld">Prijs per stuk<input id="i-p" inputmode="decimal" value="${t ? String(t.price).replace('.', ',') : ''}" data-ch="itxsum"></label></div>
+  <label class="fld" id="i-cl" style="${type === 'F' ? 'display:none' : ''}">Kosten en taksen (€)<input id="i-c" inputmode="decimal" placeholder="0" value="${t && t.costs && t.type !== 'F' ? String(t.costs).replace('.', ',') : ''}" data-ch="itxsum"></label>
+  <span class="hint" id="i-sum"></span>
+  <button class="btn" data-a="itxsave">Opslaan</button>${t ? '<button class="btn2 red" data-a="itxdel">Verwijderen</button>' : ''}`, { isin, id, type });
+  iTxSum();
+}
+function iTxSum() { const st = sheetState; if (!st || !st.isin) return; const q = iNum(val('i-q')), p = iNum(val('i-p')), c = iNum(val('i-c')) || 0, cl = iClose(st.isin, val('i-d'));
+  const el = document.getElementById('i-sum'); if (!el) return; el.textContent = (q > 0 && p > 0 ? (st.type === 'F' ? 'Betaalde kosten: ' : 'Totaal: ') + fmt(st.type === 'F' ? q * p : q * p + (st.type === 'V' ? -c : c)) + '. ' : '') + (cl ? 'Slotkoers op die dag: ' + nfx(cl, 3) + '.' : ''); }
+/* Storting verdelen (maandelijks of vanuit een gekoppelde spaarpot) */
+function sheetIMonth(pendId) {
+  const I = inv(), pend = pendId ? invPending().find(x => x.t.id === pendId) : null;
+  let list = Object.keys(I.assets).map(i => ({ i, a: I.assets[i], g: grpOf(I.assets[i]) }));
+  if (pend) list = list.filter(x => x.g === pend.g && x.a.plan); else list = list.filter(x => x.a.plan);
+  list.sort((x, y) => x.g.localeCompare(y.g) || (x.a.name || '').localeCompare(y.a.name || ''));
+  const date = pend ? pend.t.date : todayStr(), amt = pend ? pend.t.amount : null;
+  const totSplit = list.reduce((s, x) => s + (x.a.split || 0), 0);
+  const rows = list.map(x => { let q = '', p = ''; const cl = iClose(x.i, date) || (iMkt(x.a) && iMkt(x.a).price);
+    if (amt && cl) { const share = totSplit ? (x.a.split || 0) / totSplit : 1 / list.length; if (share > 0) { q = String(+(amt * share / cl).toFixed(6)).replace('.', ','); p = String(+cl.toFixed(4)).replace('.', ','); } }
+    return `<div class="card" style="background:var(--bg);gap:6px" data-i="${esc(x.i)}"><span class="nm" style="white-space:nowrap">${esc(x.a.name || x.a.symbol || x.i)}</span><span class="ds">${esc(x.g)}${x.a.split ? ' · ' + nfx(x.a.split, 0) + ' % van de storting' : ''}</span>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><label class="fld">Stuks<input class="mq" inputmode="decimal" value="${q}"></label><label class="fld">Prijs<input class="mp" inputmode="decimal" value="${p}" placeholder="${cl ? nfx(cl, 2) : ''}"></label><label class="fld">Kosten<input class="mc" inputmode="decimal" placeholder="0"></label></div></div>`; }).join('');
+  openSheet(`<span class="h2">${pend ? 'Storting verdelen' : 'Maandelijkse storting'}</span>
+  <span class="hint">${pend ? `Storting naar ${esc(pend.p.name)} van ${dLabel(pend.t.date)}: ${A(pend.t.amount)}. De stuks zijn geschat met de koers van die dag. Neem het echte aantal en de prijs over uit ${esc(pend.g)}.` : 'Je beleggingen met een maandelijkse storting. Laat een regel leeg als je er deze keer niets in stortte.'}</span>
+  <label class="fld">Datum van uitvoering<input type="date" id="m-d" max="${todayStr()}" value="${date}"></label>
+  ${rows || '<div class="empty">Geen beleggingen met een maandelijkse storting' + (pend ? ' bij ' + esc(pend.g) : '') + '. Zet "Maandelijkse storting" aan bij een belegging.</div>'}
+  <span class="hint" id="m-msg"></span>
+  ${rows ? '<button class="btn" data-a="imonthsave">Opslaan</button>' : ''}${pend ? '<button class="btn2" data-a="ipendskip">Niet verdelen (overslaan)</button>' : ''}`, { pend: pend ? pend.t.id : null });
+}
+
+/* ---------- acties ---------- */
+Object.assign(actions, {
+  iper: v => { inv().period = v; save(); render(); },
+  iby: v => { ui.invBy = v; render(); },
+  imode: v => { ui.invMode = v; render(); },
+  igroup: v => { ui.inv = { g: v }; window.scrollTo(0, 0); render(); },
+  iasset: v => { ui.inv = { a: v, from: (ui.inv || {}).g }; ui.invAllTx = false; window.scrollTo(0, 0); render(); const a = inv().assets[v]; if (a && !a.topManual && a.symbol && workerBase() && (!a.topAt || Date.now() - a.topAt > 7 * 864e5)) iTopLoad(v); },
+  iback: () => { const v = ui.inv || {}; ui.inv = v.a && v.from ? { g: v.from } : {}; window.scrollTo(0, 0); render(); },
+  irefresh: () => invRefresh(),
+  isetup: () => { ui.tab = 'instellingen'; ui.sTab = 'inv'; render(); },
+  ialltx: () => { ui.invAllTx = true; render(); },
+  iaddasset: v => { if (v === '#edit') return sheetIAsset(null, (ui.inv || {}).a); sheetIAsset(v || (ui.inv || {}).g); },
+  isearch: async () => {
+    const st = sheetState, res = document.getElementById('i-res'); const isin = (val('i-isin') || '').trim().toUpperCase().replace(/\s/g, '');
+    if (!isinOk(isin)) { res.innerHTML = '<span class="hint" style="color:#B3261E">Dat is geen geldige ISIN-code (12 tekens, bv. IE00B4L5Y983).</span>'; return; }
+    if (!st.edit && inv().assets[isin]) { res.innerHTML = '<span class="hint">Deze ISIN staat al in je lijst.</span>'; return; }
+    const manual = `<label class="fld">Yahoo-symbool (bv. IWDA.AS)<input id="i-sym" autocapitalize="characters"></label><label class="fld">Naam<input id="i-nm"></label><button class="btn2" data-a="iassetsave" data-v="manual">Gebruik dit symbool</button>`;
+    if (!workerBase()) { res.innerHTML = '<span class="hint">Zonder Worker-adres kan de app niet zoeken. Vul het symbool en de naam zelf in.</span>' + manual; return; }
+    res.innerHTML = '<span class="hint">Zoeken…</span>';
+    try { const q = await iSearch(isin); st.quotes = q; if (!q.length) { res.innerHTML = '<span class="hint">Niets gevonden.</span>' + manual; return; }
+      res.innerHTML = '<span class="hint">Kies de notering (meestal een Europese beurs in EUR):</span>' + q.map((x, i) => `<label class="item" style="background:var(--bg);cursor:pointer"><input type="radio" name="iq" value="${i}" ${(st.edit ? x.symbol === inv().assets[st.edit].symbol : i === 0) ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--vio)"><div class="grow"><span class="nm">${esc(x.symbol)} · ${esc(x.exchDisp || x.exchange || '')}</span><span class="ds">${esc(x.longname || x.shortname || '')}</span></div></label>`).join('') + `<button class="btn" data-a="iassetsave">${st.edit ? 'Opslaan' : 'Toevoegen'}</button><details><summary class="hint">Zelf een symbool invullen</summary>${manual}</details>`;
+    } catch (e) { res.innerHTML = `<span class="hint" style="color:#B3261E">Zoeken lukt niet: ${esc(e.message)}</span>` + manual; }
+  },
+  iassetsave: v => {
+    const st = sheetState, I = inv(), isin = (val('i-isin') || '').trim().toUpperCase();
+    let sym, nm; if (v === 'manual') { sym = (val('i-sym') || '').trim().toUpperCase(); nm = (val('i-nm') || '').trim() || sym; if (!sym) return; }
+    else { const r = document.querySelector('input[name=iq]:checked'); const q = st.quotes[+(r ? r.value : 0)]; sym = q.symbol; nm = q.longname || q.shortname || q.symbol; }
+    if (st.edit) { const a = I.assets[st.edit]; if (a.symbol !== sym) { a.cur = null; a.top = null; a.topAt = null; } a.symbol = sym; if (!a.name) a.name = nm; }
+    else { let g = val('i-grp'); if (g === '__new') { g = (val('i-grpn') || '').trim(); if (g && !I.brokers.includes(g)) I.brokers.push(g); } if (g === '__new') g = ''; I.assets[isin] = { symbol: sym, name: nm, cur: null, plan: !!document.getElementById('i-plan')?.checked, group: g || '' }; }
+    save(); closeSheet(); if (!st.edit) { ui.inv = { a: isin }; render(); sheetITx(isin); } else render(); invRefresh(true);
+  },
+  itx: v => sheetITx((ui.inv || {}).a, v || null),
+  itype: (v, el) => { sheetState.type = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); document.getElementById('i-fh').style.display = v === 'F' ? '' : 'none'; document.getElementById('i-cl').style.display = v === 'F' ? 'none' : ''; iTxSum(); },
+  itxsave: () => {
+    const st = sheetState, q = iNum(val('i-q')), p = iNum(val('i-p')), c = iNum(val('i-c')) || 0, d = val('i-d');
+    if (!(q > 0) || !(p > 0) || !d) { document.getElementById('i-sum').innerHTML = '<span style="color:#B3261E">Vul datum, aantal en prijs in (groter dan 0).</span>'; return; }
+    const rec = { isin: st.isin, type: st.type, date: d, qty: q, price: p, costs: st.type === 'F' ? r2(q * p) : c };
+    if (st.id) { const o = inv().tx.find(x => x.id === st.id); Object.assign(o, rec); delete o.auto; } else inv().tx.push(Object.assign({ id: uid() }, rec));
+    save(); closeSheet(); toast('Transactie opgeslagen'); const m = iMkt(inv().assets[st.isin]); if (!m || !m.hist.length || d < m.hist[0][0]) invRefresh(true); else render();
+  },
+  itxdel: () => { if (!confirm('Deze transactie verwijderen?')) return; inv().tx = inv().tx.filter(x => x.id !== sheetState.id); save(); closeSheet(); render(); },
+  imonth: () => sheetIMonth(null),
+  ipend: v => sheetIMonth(v),
+  ipendskip: () => { inv().done[sheetState.pend] = 'skip'; save(); closeSheet(); render(); },
+  imonthsave: () => {
+    const d = val('m-d'), out = [], bad = []; if (!d || d > todayStr()) { document.getElementById('m-msg').textContent = 'Kies een geldige datum.'; return; }
+    document.querySelectorAll('#panel [data-i]').forEach(el => { const qs = el.querySelector('.mq').value.trim(), ps = el.querySelector('.mp').value.trim(), q = iNum(qs), p = iNum(ps), c = iNum(el.querySelector('.mc').value) || 0;
+      if (!qs && !ps) return; if (!(q > 0) || !(p > 0)) { bad.push(inv().assets[el.dataset.i].name || el.dataset.i); return; } out.push({ id: uid(), isin: el.dataset.i, type: 'K', date: d, qty: q, price: p, costs: c, ...(sheetState.pend ? { potTx: sheetState.pend } : {}) }); });
+    if (bad.length) { document.getElementById('m-msg').innerHTML = `<span style="color:#B3261E">Vul stuks én prijs in bij: ${esc(bad.join(', '))}.</span>`; return; }
+    if (!out.length) { document.getElementById('m-msg').textContent = 'Vul minstens één belegging in.'; return; }
+    inv().tx.push(...out); if (sheetState.pend) inv().done[sheetState.pend] = true; save(); closeSheet(); toast('Storting opgeslagen'); render();
+  },
+  ibroker: v => { const n = prompt(v ? 'Nieuwe naam voor ' + v + ':' : 'Naam van de broker of bank:', v || ''); if (!n || !n.trim()) return; const nn = n.trim(), I = inv();
+    if (nn !== v && iGroups().includes(nn)) { toast('Die broker bestaat al'); return; }
+    if (v) { Object.values(I.assets).forEach(a => { if (grpOf(a) === v) a.group = nn; }); I.brokers = I.brokers.map(b => b === v ? nn : b); S.pots.forEach(p => { if (p.invBroker === v) p.invBroker = nn; }); }
+    if (!I.brokers.includes(nn)) I.brokers.push(nn); save(); ui.inv = { g: nn }; render(); },
+  ibrokerdel: v => { const n = Object.values(inv().assets).filter(a => grpOf(a) === v).length; if (!confirm(n ? `Broker ${v} verwijderen? De ${n} belegging(en) blijven bestaan, onder "Overige".` : `Broker ${v} verwijderen?`)) return;
+    Object.values(inv().assets).forEach(a => { if (grpOf(a) === v) a.group = ''; }); inv().brokers = inv().brokers.filter(b => b !== v); S.pots.forEach(p => { if (p.invBroker === v) delete p.invBroker; }); save(); ui.inv = {}; render(); },
+  iname: () => { const a = inv().assets[ui.inv.a]; const n = prompt('Naam van de belegging:', a.name || ''); if (!n || !n.trim()) return; a.name = n.trim(); save(); render(); },
+  iassetdel: () => { const isin = ui.inv.a; if (!confirm('Deze belegging en al haar transacties verwijderen?')) return; delete inv().assets[isin]; inv().tx = inv().tx.filter(t => t.isin !== isin); save(); ui.inv = {}; render(); },
+  itopload: () => iTopLoad(ui.inv.a, true),
+  itopedit: () => { const a = inv().assets[ui.inv.a], t = (a.top || []).slice(0, 10); while (t.length < 10) t.push({ name: '', pct: null });
+    openSheet(`<span class="h2">Top 10 bedrijven</span><span class="hint">Naam en aandeel in het fonds, bv. uit de factsheet.</span>${t.map((x, i) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:8px"><label class="fld">Bedrijf ${i + 1}<input class="tn" value="${esc(x.name || '')}"></label><label class="fld">%<input class="tp" inputmode="decimal" value="${x.pct != null ? String(x.pct).replace('.', ',') : ''}"></label></div>`).join('')}
+    <button class="btn" data-a="itopsave">Opslaan</button>${a.symbol && workerBase() ? '<button class="btn2" data-a="itopauto">Weer automatisch ophalen</button>' : ''}`); },
+  itopsave: () => { const a = inv().assets[ui.inv.a], ns = [...document.querySelectorAll('#panel .tn')], ps = [...document.querySelectorAll('#panel .tp')];
+    a.top = ns.map((n, i) => ({ name: n.value.trim(), pct: isFinite(iNum(ps[i].value)) ? iNum(ps[i].value) : null })).filter(x => x.name); a.topManual = true; a.topAt = Date.now(); a.topErr = null; save(); closeSheet(); render(); },
+  itopauto: () => { const a = inv().assets[ui.inv.a]; a.topManual = false; save(); closeSheet(); iTopLoad(ui.inv.a, true); },
+  iimport: () => { const inp = document.getElementById('file'); inp.value = ''; inp.onchange = async () => { const f = inp.files[0]; if (!f) return;
+    try { invImport(JSON.parse(await f.text())); toast('Beleggingen ingelezen'); ui.tab = 'beleg'; ui.inv = {}; render(); invRefresh(); } catch (e) { toast('Dit bestand kan niet gelezen worden: ' + e.message); } }; inp.click(); },
+  iworkersave: () => { let u = (val('i-worker') || '').trim(); if (u && !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev\/?$/i.test(u)) { toast('Gebruik het adres dat eindigt op .workers.dev'); return; } inv().worker = u.replace(/\/+$/, ''); save(); toast('Worker-adres bewaard'); render(); invRefresh(); },
+  iworkertest: async () => { const el = document.getElementById('i-wt'); el.textContent = 'Testen…'; try { const old = inv().worker; inv().worker = (val('i-worker') || '').trim().replace(/\/+$/, ''); const j = await iApi('/api/search?q=IE00B4L5Y983'); inv().worker = old; el.textContent = (j.quotes || []).length ? 'Werkt: de Worker antwoordt.' : 'De Worker antwoordt, maar vond niets.'; } catch (e) { el.textContent = 'Lukt niet: ' + e.message; } }
+});
+/* Een beleggingsoverzicht van de losse dashboard-app (of de startdata) overnemen */
+function invImport(d) {
+  if (!d || !d.assets || !Array.isArray(d.tx)) throw new Error('geen beleggingsbestand');
+  const I = inv(); const keep = { worker: I.worker, period: I.period, done: I.done || {} };
+  S.inv = Object.assign({ assets: d.assets, tx: d.tx, brokers: d.brokers || [] }, keep); syncBrokers(); save();
+}
+function invChange(el) {
+  const k = el.dataset.ch, I = inv(), a = ui.inv && ui.inv.a ? I.assets[ui.inv.a] : null;
+  if (k === 'igroup' && a) { let g = el.value; if (g === '__new') { const n = prompt('Naam van de nieuwe broker of bank:'); if (!n || !n.trim()) { render(); return; } g = n.trim(); if (!I.brokers.includes(g)) I.brokers.push(g); } a.group = g; save(); render(); toast('Broker opgeslagen'); }
+  if (k === 'iplan' && a) { a.plan = el.checked; save(); render(); }
+  if (k === 'isplit' && a) { const v = iNum(el.value); a.split = isFinite(v) && v >= 0 ? v : null; save(); }
+  if (k === 'igrpnew') { const n = document.getElementById('i-grpn'); if (n) n.style.display = el.value === '__new' ? '' : 'none'; }
+  if (k === 'itxsum') iTxSum();
+  if (k === 'potbroker') { /* in het potblad, bewaard bij "Bewaar" */ }
+}
+/* Instellingen → Beleggingen */
+function invSettings() {
+  const I = inv(), linked = S.pots.filter(p => p.group === 'eigen' && p.sub === 'beleggingen');
+  return `<div class="card"><span class="h3">Koersen ophalen</span>
+  <span class="hint">Vul het adres van je eigen Cloudflare Worker in (eindigt op .workers.dev). Daarheen gaan alleen fondssymbolen en ISIN-codes, nooit bedragen of namen.</span>
+  <label class="fld">Worker-adres<input id="i-worker" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://beleggingen.jouwnaam.workers.dev" value="${esc(I.worker || '')}"></label>
+  <div class="grid2"><button class="btn2" data-a="iworkertest">Testen</button><button class="btn2" data-a="iworkersave">Bewaar</button></div><span class="hint" id="i-wt"></span></div>
+  <div class="card"><span class="h3">Gegevens</span><span class="hint">${Object.keys(I.assets).length} beleggingen · ${I.tx.length} transacties · ${iGroups().length} brokers. Ze zitten mee in je gewone back-up.</span>
+  <button class="btn2" data-a="iimport">Beleggingsbestand inlezen (vervangt je beleggingen)</button></div>
+  <div class="card"><span class="h3">Gekoppelde spaarpotten</span><span class="hint">Koppel een pot onder Beleggingen aan een broker. De pot toont dan ook de marktwaarde, en elke nieuwe storting naar die pot komt klaar te staan om te verdelen. Koppelen doe je in het blad van de pot (Sparen → tik op de pot).</span>
+  ${linked.map(p => `<button class="line" style="border:0;background:none;padding:6px 0;text-align:left" data-a="pot" data-v="${p.id}"><span>${esc(p.name)}<span class="ds"> · ${p.invBroker ? 'gekoppeld aan ' + esc(p.invBroker) : 'niet gekoppeld'}</span></span><span class="val">›</span></button>`).join('') || '<span class="hint">Nog geen potten onder Beleggingen.</span>'}</div>`;
+}
 
 /* ================= Start ================= */
 (async () => {
