@@ -2,7 +2,7 @@
 // Verhoog VERSIE bij elke nieuwe versie van de app.
 // De app haalt niets van buiten het eigen webadres, behalve koersen bij de eigen Cloudflare Worker (tabblad Beleggen).
 // Die verzoeken gaan niet via de cache: alleen eigen bestanden worden bewaard.
-const VERSIE = 'budgetplanner-v33';
+const VERSIE = 'budgetplanner-v34';
 const BESTANDEN = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
   './pdf.min.mjs', './pdf.worker.min.mjs', './fredoka.woff2', './nunito.woff2'];
 

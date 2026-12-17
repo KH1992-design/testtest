@@ -429,7 +429,7 @@ function importData(j, mode) {
     const mergeArr = (a, b) => { const ids = new Set(a.map(x => x.id)); for (const x of b) if (!ids.has(x.id)) a.push(x); };
     for (const k of ['categories', 'incomePosts', 'fixed', 'pots', 'tx']) mergeArr(S[k], inc[k]);
     for (const [m, l] of Object.entries(inc.skips || {})) S.skips[m] = [...new Set([...(S.skips[m] || []), ...l])];
-    if (inc.inv) { const I = inv(); Object.entries(inc.inv.assets || {}).forEach(([k, a]) => { if (!I.assets[k]) I.assets[k] = a; }); mergeArr(I.tx, inc.inv.tx || []); I.brokers = [...new Set([...I.brokers, ...(inc.inv.brokers || [])])]; if (!I.worker && inc.inv.worker) I.worker = inc.inv.worker; }
+    if (inc.inv) { const I = inv(); Object.entries(inc.inv.assets || {}).forEach(([k, a]) => { if (!I.assets[k]) I.assets[k] = a; }); mergeArr(I.tx, inc.inv.tx || []); I.brokers = [...new Set([...I.brokers, ...(inc.inv.brokers || [])])]; if (!I.worker && inc.inv.worker) I.worker = inc.inv.worker; if (!I.key && inc.inv.key) I.key = inc.inv.key; }
     if (inc.bank) { const b = bank(); mergeArr(b.rules, inc.bank.rules || []); Object.assign(b.seen, inc.bank.seen || {}); b.log = b.log || []; mergeArr(b.log, inc.bank.log || []); }
   } else S = inc;
   save(); runAutoSave();
@@ -1010,7 +1010,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 33 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 34 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -1738,7 +1738,9 @@ const iColor = g => INV_PAL[iGroups().sort().indexOf(g) % INV_PAL.length] || INV
 const workerBase = () => String(inv().worker || '').trim().replace(/\/+$/, '');
 async function iApi(path) {
   const b = workerBase(); if (!b) throw new Error('Geen Worker-adres ingesteld');
-  const r = await fetch(b + path, { cache: 'no-store' }); let j = null; try { j = await r.json(); } catch (e) { }
+  const k = String(inv().key || '').trim(); // v34: eigen sleutel, zodat alleen jij de Worker kan gebruiken
+  const r = await fetch(b + path, { cache: 'no-store', headers: k ? { 'x-sleutel': k } : {} }); let j = null; try { j = await r.json(); } catch (e) { }
+  if (r.status === 401) throw new Error(k ? 'de sleutel klopt niet (Instellingen → Beleggingen)' : 'de Worker vraagt een sleutel (Instellingen → Beleggingen)');
   if (!r.ok) throw new Error((j && j.error) || ('Server antwoordt ' + r.status)); return j;
 }
 const PREF = ['BRU', 'AMS', 'PAR', 'GER', 'XETRA', 'FRA', 'MIL', 'LIS', 'DUB', 'VIE', 'EBS', 'MCE', 'STU', 'MUN', 'BER', 'DUS', 'HAM', 'LSE'];
@@ -1772,7 +1774,7 @@ async function invRefresh(quiet) {
   await Promise.all(isins.filter(i => I.assets[i].symbol).map(isin => { const a = I.assets[isin]; return iChart(a.symbol, iMinDate(isin) || dAdd(todayStr(), -365)).then(d => { IM[a.symbol] = d; a.cur = d.cur; }).catch(e => errs.push(a.symbol + ': ' + e.message)); }));
   const curs = new Set(isins.map(i => I.assets[i].cur).filter(c => c && c !== 'EUR'));
   await Promise.all([...curs].map(c => iChart(c + 'EUR=X', iMinDate() || dAdd(todayStr(), -365)).then(d => { IM['FX:' + c] = d; }).catch(e => errs.push('Wisselkoers ' + c + ': ' + e.message))));
-  imSave(); invAutoLink(); invAutoBook(); save(); iBusy = false; iLastErr = errs[0] || '';
+  imSave(); invFixCur(); invAutoLink(); invAutoBook(); save(); iBusy = false; iLastErr = errs[0] || '';
   if (ui.tab === 'beleg' || ui.tab === 'sparen') render();
   if (errs.length && !quiet) toast('Niet alle koersen opgehaald');
 }
@@ -1781,18 +1783,22 @@ async function invRefresh(quiet) {
 function ffGet(hist) { let i = 0; return d => { if (!hist || !hist.length) return null; while (i + 1 < hist.length && hist[i + 1][0] <= d) i++; return hist[i][0] <= d ? hist[i][1] : hist[0][1]; }; }
 function fxOf(cur) { if (!cur || cur === 'EUR') return () => 1; const h = IM['FX:' + cur] && IM['FX:' + cur].hist; if (!h || !h.length) return () => NaN; return d => { let lo = 0, hi = h.length - 1; if (d < h[0][0]) return h[0][1]; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (h[mid][0] <= d) lo = mid; else hi = mid - 1; } return h[lo][1]; }; }
 const iTxOf = isin => inv().tx.filter(t => t.isin === isin).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1));
-const iCash = (t, fx) => t.type === 'F' ? 0 : t.type === 'V' ? -(t.qty * t.price - (t.costs || 0)) * fx(t.date) : (t.qty * t.price + (t.costs || 0)) * fx(t.date);
+/* v34: de prijs van een transactie staat in euro (t.cur = 'EUR') of in de munt van de notering (t.cur = bv. 'USD').
+   Oude transacties zonder t.cur tellen in de munt van de notering (zoals vroeger). Kosten en taksen zijn altijd in euro. */
+const iPf = (t, fx) => t.cur === 'EUR' ? 1 : fx(t.date);
+const iTxCur = (t, a) => t.cur || (a && a.cur) || 'EUR';
+const iCash = (t, fx) => t.type === 'F' ? 0 : t.type === 'V' ? -(t.qty * t.price * iPf(t, fx) - (t.costs || 0)) : t.qty * t.price * iPf(t, fx) + (t.costs || 0);
 const iMkt = a => a && a.symbol ? IM[a.symbol] : null;
 function iPos(isin) {
   const a = inv().assets[isin], m = iMkt(a), fx = fxOf(a.cur), fxNow = fx(todayStr());
   let qty = 0, cost = 0, realized = 0, fees = 0;
-  for (const t of iTxOf(isin)) { const f = fx(t.date);
+  for (const t of iTxOf(isin)) { const f = iPf(t, fx);
     if (t.type === 'F') { qty -= t.qty; fees += t.qty * t.price * f; }
-    else if (t.type === 'V') { const avg = qty ? cost / qty : 0, out = Math.min(t.qty, qty); realized += (t.qty * t.price - (t.costs || 0)) * f - avg * out; cost -= avg * out; qty -= t.qty; }
-    else { qty += t.qty; cost += (t.qty * t.price + (t.costs || 0)) * f; } }
+    else if (t.type === 'V') { const avg = qty ? cost / qty : 0, out = Math.min(t.qty, qty); realized += t.qty * t.price * f - (t.costs || 0) - avg * out; cost -= avg * out; qty -= t.qty; }
+    else { qty += t.qty; cost += t.qty * t.price * f + (t.costs || 0); } }
   if (Math.abs(qty) < 1e-9) qty = 0;
   const value = m && m.price != null ? qty * m.price * fxNow : null;
-  return { isin, a, m, qty, cost, realized, fees, value, gain: value != null ? value - cost : null, gainPct: value != null && cost ? value / cost - 1 : null, day: m && m.prev != null ? qty * (m.price - m.prev) * fxNow : null, dayPct: m && m.prev ? m.price / m.prev - 1 : null, avg: qty ? cost / qty / (fxNow || 1) : null, none: !iTxOf(isin).length };
+  return { isin, a, m, qty, cost, realized, fees, value, gain: value != null ? value - cost : null, gainPct: value != null && cost ? value / cost - 1 : null, day: m && m.prev != null ? qty * (m.price - m.prev) * fxNow : null, dayPct: m && m.prev ? m.price / m.prev - 1 : null, avg: qty ? cost / qty : null, fxNow, none: !iTxOf(isin).length };
 }
 function iAgg(Ps) { const r = { value: 0, cost: 0, day: 0, realized: 0, fees: 0, n: 0, known: true }; for (const p of Ps) { if (p.qty > 0 && p.value == null) r.known = false; r.value += p.value || 0; r.cost += p.cost; r.day += p.day || 0; r.realized += p.realized; r.fees += p.fees; if (p.qty > 0) r.n++; } r.gain = r.value - r.cost; r.gainPct = r.cost ? r.gain / r.cost : null; r.dayPct = r.value - r.day ? r.day / (r.value - r.day) : null; return r; }
 /* Gemiddeld rendement per jaar: elke storting telt vanaf de dag dat ze gebeurde (geldgewogen) */
@@ -1826,6 +1832,28 @@ function iCut(arr, p) { if (!arr.length) return arr; const end = arr[arr.length 
   if (p === '1M') from = dAdd(end, -31); else if (p === '3M') from = dAdd(end, -92); else if (p === '1J') from = dAdd(end, -366); else if (p === 'YTD') from = end.slice(0, 4) + '-01-01'; else if (p === '5J') from = dAdd(end, -1827);
   if (!from) return arr; const i = arr.findIndex(x => x[0] >= from); if (i < 0) return arr.slice(-1); return arr.slice(Math.max(0, i - 1)); }
 const iClose = (isin, d) => { const m = iMkt(inv().assets[isin]); if (!m || !d) return null; let v = null; for (const r of m.hist) { if (r[0] <= d) v = r[1]; else break; } return v; };
+/* v34: slotkoers omgerekend naar euro (null als de wisselkoers nog niet gekend is) */
+const iCloseEur = (isin, d) => { const c = iClose(isin, d); if (c == null) return null; const f = fxOf(inv().assets[isin].cur)(d); return isFinite(f) ? c * f : null; };
+const iCurSym = c => !c || c === 'EUR' ? '€' : c === 'USD' ? '$' : c === 'GBP' ? '£' : c;
+const iMoney = (v, c) => !c || c === 'EUR' ? fmt(v) : iCurSym(c) + ' ' + nfx(v, v < 10 ? 3 : 2);
+/* v34: oude transacties van beleggingen in een andere munt (zonder t.cur): kijk of de prijs dichter bij de slotkoers
+   in euro of in de munt van de notering ligt, en onthoud dat. Pas zodra koers en wisselkoers van die dag gekend zijn. */
+function invFixCur() {
+  const I = inv(); const found = {}; let n = 0;
+  for (const t of I.tx) {
+    if (t.cur || t.type === 'F') continue; const a = I.assets[t.isin]; if (!a || !a.cur) continue;
+    if (a.cur === 'EUR') { t.cur = 'EUR'; n++; continue; }
+    const c = iClose(t.isin, t.date), f = fxOf(a.cur)(t.date); if (!c || !isFinite(f)) continue;
+    const dE = Math.abs(Math.log(t.price / (c * f))), dL = Math.abs(Math.log(t.price / c));
+    if (Math.min(dE, dL) > 0.2) { t.cur = a.cur; n++; continue; } // ver van beide: houd de oude betekenis
+    t.cur = dE < dL ? 'EUR' : a.cur; n++;
+    if (t.cur === 'EUR') found[a.name || a.symbol || t.isin] = (found[a.name || a.symbol || t.isin] || 0) + 1;
+  }
+  for (const t of I.tx) if (!t.cur && t.type === 'F') { const a = I.assets[t.isin]; if (a && a.cur) { t.cur = a.cur; n++; } }
+  if (n) save();
+  const names = Object.keys(found); if (names.length) toast('Oude aankopen met een prijs in euro herkend: ' + names.map(k => k + ' (' + found[k] + ')').join(', '));
+  return n > 0;
+}
 
 /* ---------- koppeling met spaarpotten ---------- */
 const potBroker = p => p && p.invBroker ? p.invBroker : null;
@@ -1846,8 +1874,8 @@ function invAutoBook() {
     const list = Object.keys(I.assets).filter(i => grpOf(I.assets[i]) === x.g && I.assets[i].plan && (I.assets[i].split || 0) > 0);
     const tot = list.reduce((s, i) => s + I.assets[i].split, 0); if (!list.length || !tot) continue;
     if (!list.every(i => { const m = iMkt(I.assets[i]); return m && m.mDate >= x.t.date; })) continue;
-    const rows = list.map(i => ({ i, c: iClose(i, x.t.date) })); if (rows.some(r => !r.c)) continue;
-    for (const r of rows) I.tx.push({ id: uid(), isin: r.i, type: 'K', date: x.t.date, qty: +(x.t.amount * I.assets[r.i].split / tot / r.c).toFixed(6), price: +r.c.toFixed(4), costs: 0, potTx: x.t.id, auto: true });
+    const rows = list.map(i => ({ i, c: iCloseEur(i, x.t.date) })); if (rows.some(r => !r.c)) continue;
+    for (const r of rows) I.tx.push({ id: uid(), isin: r.i, type: 'K', date: x.t.date, qty: +(x.t.amount * I.assets[r.i].split / tot / r.c).toFixed(6), price: +r.c.toFixed(4), cur: 'EUR', costs: 0, potTx: x.t.id, auto: true });
     I.done[x.t.id] = true; n++;
   }
   if (n) { save(); toast(n === 1 ? 'Storting automatisch ingeboekt' : n + ' stortingen automatisch ingeboekt'); }
@@ -1969,12 +1997,12 @@ function viewBelegAsset(isin) {
   <div class="hero" style="background:${iColor(g)}"><div class="deco" style="width:150px;height:150px;background:rgba(255,255,255,.10);right:-40px;top:-50px"></div>
   <button class="eye" data-a="hide" aria-label="Bedragen verbergen">${svg(S.settings.hide ? 'eyeoff' : 'eye', 22)}</button>
   <div style="display:flex;flex-direction:column;gap:6px;position:relative"><span style="font-size:14px;font-weight:700">${esc(g)} · ${esc(isin)}</span><span class="big">${p.qty > 0 && p.value != null ? A(p.value) : '–'}</span>
-  <span class="ipill ${p.dayPct > 0 ? 'hup' : p.dayPct < 0 ? 'hdn' : ''}">${m ? 'Koers ' + esc((a.cur && a.cur !== 'EUR' ? a.cur + ' ' : '€ ') + nfx(m.price, m.price < 10 ? 3 : 2)) + ' · ' : ''}${iPct(p.dayPct)}</span></div>
+  <span class="ipill ${p.dayPct > 0 ? 'hup' : p.dayPct < 0 ? 'hdn' : ''}">${m ? 'Koers ' + esc(iMoney(m.price, a.cur)) + (a.cur && a.cur !== 'EUR' && isFinite(p.fxNow) ? ' ≈ ' + esc(fmt(m.price * p.fxNow)) : '') + ' · ' : ''}${iPct(p.dayPct)}</span></div>
   <div class="tiles">${iTile('Stuks', p.qty ? iQty(p.qty) : '0')}${iTile('Gem. prijs', p.avg != null ? A(p.avg) : '–')}${iTile('Ingelegd', A(p.cost))}${iTile('Winst / verlies', iEurS(p.gain), p.gain)}${iTile('Rendement', iPct(p.gainPct), p.gain)}${iTile('Per jaar', annTxt(ann), ann.v)}</div>
   <div class="seg" style="grid-template-columns:1fr 1fr;background:rgba(255,255,255,.18);position:relative"><button class="${mode === 'w' ? 'on' : ''}" data-a="imode" data-v="w" style="color:#fff">Waarde</button><button class="${mode === 'k' ? 'on' : ''}" data-a="imode" data-v="k" style="color:#fff">Koers</button></div>
   ${iPeriod()}${mode === 'w' ? iChartBox(ser, [{ i: 2, color: 'rgba(255,255,255,.65)', label: 'Ingelegd', money: true, dash: true, w: 1.6 }, { i: 1, color: '#fff', label: 'Waarde', money: true, fill: true }]) : iChartBox(px, [{ i: 1, color: '#fff', label: 'Koers', fill: true }])}</div>
   <div class="line"><span class="h2">Transacties</span><span class="ds">${tx.length}</span></div>
-  <div class="list">${tx.length ? tx.slice(0, showAll ? 1e4 : 10).map(t => `<button class="item" data-a="itx" data-v="${esc(t.id)}">${iconBox(t.type === 'K' ? '#2E9E5B' : t.type === 'V' ? '#D64545' : '#8A94A6', t.type === 'K' ? 'plus' : 'minus')}<div class="grow"><span class="nm">${t.type === 'K' ? (t.auto ? 'Aankoop (automatisch)' : 'Aankoop') : t.type === 'V' ? 'Verkoop' : 'Kosten'}</span><span class="ds">${dLabel(t.date)} ${t.date.slice(0, 4)} · ${iQty(t.qty)} st. aan ${nfx(t.price, t.price < 10 ? 3 : 2)}</span></div><span class="val">${t.type === 'F' ? A(t.qty * t.price, '− ') : A(t.qty * t.price + (t.type === 'V' ? -1 : 1) * (t.costs || 0))}</span></button>`).join('') : '<div class="empty">Nog geen transacties. Tik op + om een aankoop toe te voegen.</div>'}</div>
+  <div class="list">${tx.length ? tx.slice(0, showAll ? 1e4 : 10).map(t => `<button class="item" data-a="itx" data-v="${esc(t.id)}">${iconBox(t.type === 'K' ? '#2E9E5B' : t.type === 'V' ? '#D64545' : '#8A94A6', t.type === 'K' ? 'plus' : 'minus')}<div class="grow"><span class="nm">${t.type === 'K' ? (t.auto ? 'Aankoop (automatisch)' : 'Aankoop') : t.type === 'V' ? 'Verkoop' : 'Kosten'}</span><span class="ds">${dLabel(t.date)} ${t.date.slice(0, 4)} · ${iQty(t.qty)} st. aan ${esc(iMoney(t.price, iTxCur(t, a)))}</span></div><span class="val">${t.type === 'F' ? A(t.qty * t.price * iPf(t, fxOf(a.cur)), '− ') : A(Math.abs(iCash(t, fxOf(a.cur))))}</span></button>`).join('') : '<div class="empty">Nog geen transacties. Tik op + om een aankoop toe te voegen.</div>'}</div>
   ${tx.length > 10 && !showAll ? `<button class="btn2" data-a="ialltx">Alle ${tx.length} transacties tonen</button>` : ''}
   <div class="line"><span class="h2">Top 10 bedrijven</span><button class="mini" data-a="itopedit">Zelf aanpassen</button></div>
   <div class="card">${top.length ? top.slice(0, 10).map((x, i) => `<div style="display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;align-items:center"><span class="ds" style="font-weight:800">${i + 1}</span><div style="min-width:0"><div class="nm" style="font-size:14px;white-space:nowrap">${esc(x.name)}</div><div class="bar" style="height:6px;margin-top:4px"><div style="width:${((x.pct || 0) / mx * 100).toFixed(1)}%"></div></div></div><span class="val" style="font-size:14px">${x.pct != null ? nfx(x.pct) + ' %' : '–'}</span></div>`).join('') + `<span class="hint">${a.topManual ? 'Zelf ingevuld' : 'Bron: Yahoo Finance'}${a.topAt ? ' · ' + dFull(new Date(a.topAt).toISOString().slice(0, 10)) : ''}</span>`
@@ -2014,18 +2042,26 @@ function sheetIAsset(group, edit) {
 }
 function sheetITx(isin, id) {
   const a = inv().assets[isin], t = id ? inv().tx.find(x => x.id === id) : null, type = t ? t.type : 'K';
+  const fc = !!(a.cur && a.cur !== 'EUR'), cur = !fc ? 'EUR' : t ? iTxCur(t, a) : (a.txCur || 'EUR'); // v34
   openSheet(`<span class="h2">${t ? 'Transactie wijzigen' : 'Nieuwe transactie'}</span><span class="ds">${esc(a.name || a.symbol || isin)}</span>
   <div class="seg" style="grid-template-columns:1fr 1fr 1fr" id="i-ty">${[['K', 'Aankoop'], ['V', 'Verkoop'], ['F', 'Kosten']].map(([k, l]) => `<button class="${type === k ? 'on' : ''}" data-a="itype" data-v="${k}">${l}</button>`).join('')}</div>
   <span class="hint" id="i-fh" style="${type === 'F' ? '' : 'display:none'}">Kosten die betaald worden door stuks te verkopen (zoals bij Curvo). Vul het aantal verkochte stuks en de koers in.</span>
   <label class="fld">Datum<input type="date" id="i-d" max="${todayStr()}" value="${esc(t ? t.date : todayStr())}" data-ch="itxsum"></label>
-  <div class="grid2"><label class="fld">Aantal stuks<input id="i-q" inputmode="decimal" value="${t ? String(t.qty).replace('.', ',') : ''}" data-ch="itxsum"></label><label class="fld">Prijs per stuk<input id="i-p" inputmode="decimal" value="${t ? String(t.price).replace('.', ',') : ''}" data-ch="itxsum"></label></div>
+  ${fc ? `<div class="fld">Prijs per stuk ingeven in<div class="seg" style="grid-template-columns:1fr 1fr" id="i-cur">${[['EUR', '€ euro'], [a.cur, iCurSym(a.cur) + ' ' + a.cur]].map(([k, l]) => `<button class="${cur === k ? 'on' : ''}" data-a="icur" data-v="${k}">${esc(l)}</button>`).join('')}</div></div>` : ''}
+  <div class="grid2"><label class="fld">Aantal stuks<input id="i-q" inputmode="decimal" value="${t ? String(t.qty).replace('.', ',') : ''}" data-ch="itxsum"></label><label class="fld"><span id="i-pl">Prijs per stuk (${esc(iCurSym(cur))})</span><input id="i-p" inputmode="decimal" value="${t ? String(t.price).replace('.', ',') : ''}" data-ch="itxsum"></label></div>
   <label class="fld" id="i-cl" style="${type === 'F' ? 'display:none' : ''}">Kosten en taksen (€)<input id="i-c" inputmode="decimal" placeholder="0" value="${t && t.costs && t.type !== 'F' ? String(t.costs).replace('.', ',') : ''}" data-ch="itxsum"></label>
   <span class="hint" id="i-sum"></span>
-  <button class="btn" data-a="itxsave">Opslaan</button>${t ? '<button class="btn2 red" data-a="itxdel">Verwijderen</button>' : ''}`, { isin, id, type });
+  <button class="btn" data-a="itxsave">Opslaan</button>${t ? '<button class="btn2 red" data-a="itxdel">Verwijderen</button>' : ''}`, { isin, id, type, cur });
   iTxSum();
 }
-function iTxSum() { const st = sheetState; if (!st || !st.isin) return; const q = iNum(val('i-q')), p = iNum(val('i-p')), c = iNum(val('i-c')) || 0, cl = iClose(st.isin, val('i-d'));
-  const el = document.getElementById('i-sum'); if (!el) return; el.textContent = (q > 0 && p > 0 ? (st.type === 'F' ? 'Betaalde kosten: ' : 'Totaal: ') + fmt(st.type === 'F' ? q * p : q * p + (st.type === 'V' ? -c : c)) + '. ' : '') + (cl ? 'Slotkoers op die dag: ' + nfx(cl, 3) + '.' : ''); }
+function iTxSum() { const st = sheetState; if (!st || !st.isin) return; const q = iNum(val('i-q')), p = iNum(val('i-p')), c = iNum(val('i-c')) || 0, d = val('i-d'), a = inv().assets[st.isin], cl = iClose(st.isin, d);
+  const el = document.getElementById('i-sum'); if (!el) return;
+  const fx = fxOf(a.cur), f = st.cur === 'EUR' ? 1 : fx(d), fc = a.cur && a.cur !== 'EUR', eurOk = isFinite(f);
+  let txt = '';
+  if (q > 0 && p > 0) txt = (st.type === 'F' ? 'Betaalde kosten: ' + (eurOk ? fmt(q * p * f) : iMoney(q * p, st.cur)) : 'Totaal: ' + (eurOk ? fmt(q * p * f + (st.type === 'V' ? -c : c)) : iMoney(q * p, st.cur) + (c ? ' + ' + fmt(c) : ''))) + (st.cur !== 'EUR' ? ' (' + iMoney(q * p, st.cur) + ' omgerekend)' : '') + '. ';
+  if (cl) { const ce = isFinite(fx(d)) ? cl * fx(d) : null; txt += 'Slotkoers op die dag: ' + (fc ? iMoney(cl, a.cur) + (ce ? ' ≈ ' + fmt(ce) : '') : nfx(cl, 3)) + '.';
+    const ref = st.cur === 'EUR' ? ce : cl; if (p > 0 && ref && Math.abs(Math.log(p / ref)) > 0.25) txt += ' Let op: je prijs wijkt sterk af van de slotkoers. Klopt de munt?'; }
+  el.textContent = txt; }
 /* Storting verdelen (maandelijks of vanuit een gekoppelde spaarpot) */
 function sheetIMonth(pendId) {
   const I = inv(), pend = pendId ? invPending().find(x => x.t.id === pendId) : null;
@@ -2034,10 +2070,10 @@ function sheetIMonth(pendId) {
   list.sort((x, y) => x.g.localeCompare(y.g) || (x.a.name || '').localeCompare(y.a.name || ''));
   const date = pend ? pend.t.date : todayStr(), amt = pend ? pend.t.amount : null;
   const totSplit = list.reduce((s, x) => s + (x.a.split || 0), 0);
-  const rows = list.map(x => { let q = '', p = ''; const cl = iClose(x.i, date) || (iMkt(x.a) && iMkt(x.a).price);
+  const rows = list.map(x => { let q = '', p = ''; const cl = iCloseEur(x.i, date) || (iMkt(x.a) && iMkt(x.a).price * fxOf(x.a.cur)(todayStr())) || null;
     if (amt && cl) { const share = totSplit ? (x.a.split || 0) / totSplit : 1 / list.length; if (share > 0) { q = String(+(amt * share / cl).toFixed(6)).replace('.', ','); p = String(+cl.toFixed(4)).replace('.', ','); } }
     return `<div class="card" style="background:var(--bg);gap:6px" data-i="${esc(x.i)}"><span class="nm" style="white-space:nowrap">${esc(x.a.name || x.a.symbol || x.i)}</span><span class="ds">${esc(x.g)}${x.a.split ? ' · ' + nfx(x.a.split, 0) + ' % van de storting' : ''}</span>
-    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><label class="fld">Stuks<input class="mq" inputmode="decimal" value="${q}"></label><label class="fld">Prijs<input class="mp" inputmode="decimal" value="${p}" placeholder="${cl ? nfx(cl, 2) : ''}"></label><label class="fld">Kosten<input class="mc" inputmode="decimal" placeholder="0"></label></div></div>`; }).join('');
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px"><label class="fld">Stuks<input class="mq" inputmode="decimal" value="${q}"></label><label class="fld">Prijs (€)<input class="mp" inputmode="decimal" value="${p}" placeholder="${cl ? nfx(cl, 2) : ''}"></label><label class="fld">Kosten<input class="mc" inputmode="decimal" placeholder="0"></label></div></div>`; }).join('');
   openSheet(`<span class="h2">${pend ? 'Storting verdelen' : 'Maandelijkse storting'}</span>
   <span class="hint">${pend ? `Storting naar ${esc(pend.p.name)} van ${dLabel(pend.t.date)}: ${A(pend.t.amount)}. De stuks zijn geschat met de koers van die dag. Neem het echte aantal en de prijs over uit ${esc(pend.g)}.` : 'Je beleggingen met een maandelijkse storting. Laat een regel leeg als je er deze keer niets in stortte.'}</span>
   <label class="fld">Datum van uitvoering<input type="date" id="m-d" max="${todayStr()}" value="${date}"></label>
@@ -2073,16 +2109,18 @@ Object.assign(actions, {
     const st = sheetState, I = inv(), isin = (val('i-isin') || '').trim().toUpperCase();
     let sym, nm; if (v === 'manual') { sym = (val('i-sym') || '').trim().toUpperCase(); nm = (val('i-nm') || '').trim() || sym; if (!sym) return; }
     else { const r = document.querySelector('input[name=iq]:checked'); const q = st.quotes[+(r ? r.value : 0)]; sym = q.symbol; nm = q.longname || q.shortname || q.symbol; }
-    if (st.edit) { const a = I.assets[st.edit]; if (a.symbol !== sym) { a.cur = null; a.top = null; a.topAt = null; } a.symbol = sym; if (!a.name) a.name = nm; }
+    if (st.edit) { const a = I.assets[st.edit]; if (a.symbol !== sym) { for (const t of I.tx) if (t.isin === st.edit && !t.cur) t.cur = a.cur || 'EUR'; a.cur = null; a.top = null; a.topAt = null; } a.symbol = sym; if (!a.name) a.name = nm; }
     else { let g = val('i-grp'); if (g === '__new') { g = (val('i-grpn') || '').trim(); if (g && !I.brokers.includes(g)) I.brokers.push(g); } if (g === '__new') g = ''; I.assets[isin] = { symbol: sym, name: nm, cur: null, plan: !!document.getElementById('i-plan')?.checked, group: g || '' }; }
     save(); closeSheet(); if (!st.edit) { ui.inv = { a: isin }; render(); sheetITx(isin); } else render(); invRefresh(true);
   },
   itx: v => sheetITx((ui.inv || {}).a, v || null),
+  icur: (v, el) => { sheetState.cur = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); const l = document.getElementById('i-pl'); if (l) l.textContent = 'Prijs per stuk (' + iCurSym(v) + ')'; iTxSum(); },
   itype: (v, el) => { sheetState.type = v; el.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el)); document.getElementById('i-fh').style.display = v === 'F' ? '' : 'none'; document.getElementById('i-cl').style.display = v === 'F' ? 'none' : ''; iTxSum(); },
   itxsave: () => {
     const st = sheetState, q = iNum(val('i-q')), p = iNum(val('i-p')), c = iNum(val('i-c')) || 0, d = val('i-d');
     if (!(q > 0) || !(p > 0) || !d) { document.getElementById('i-sum').innerHTML = '<span style="color:#B3261E">Vul datum, aantal en prijs in (groter dan 0).</span>'; return; }
-    const rec = { isin: st.isin, type: st.type, date: d, qty: q, price: p, costs: st.type === 'F' ? r2(q * p) : c };
+    const rec = { isin: st.isin, type: st.type, date: d, qty: q, price: p, cur: st.cur || 'EUR', costs: st.type === 'F' ? r2(q * p * (st.cur === 'EUR' ? 1 : (fxOf(inv().assets[st.isin].cur)(d) || 1))) : c };
+    if (st.cur) inv().assets[st.isin].txCur = st.cur;
     if (st.id) { const o = inv().tx.find(x => x.id === st.id); Object.assign(o, rec); delete o.auto; } else inv().tx.push(Object.assign({ id: uid() }, rec));
     save(); closeSheet(); toast('Transactie opgeslagen'); const m = iMkt(inv().assets[st.isin]); if (!m || !m.hist.length || d < m.hist[0][0]) invRefresh(true); else render();
   },
@@ -2093,7 +2131,7 @@ Object.assign(actions, {
   imonthsave: () => {
     const d = val('m-d'), out = [], bad = []; if (!d || d > todayStr()) { document.getElementById('m-msg').textContent = 'Kies een geldige datum.'; return; }
     document.querySelectorAll('#panel [data-i]').forEach(el => { const qs = el.querySelector('.mq').value.trim(), ps = el.querySelector('.mp').value.trim(), q = iNum(qs), p = iNum(ps), c = iNum(el.querySelector('.mc').value) || 0;
-      if (!qs && !ps) return; if (!(q > 0) || !(p > 0)) { bad.push(inv().assets[el.dataset.i].name || el.dataset.i); return; } out.push({ id: uid(), isin: el.dataset.i, type: 'K', date: d, qty: q, price: p, costs: c, ...(sheetState.pend ? { potTx: sheetState.pend } : {}) }); });
+      if (!qs && !ps) return; if (!(q > 0) || !(p > 0)) { bad.push(inv().assets[el.dataset.i].name || el.dataset.i); return; } out.push({ id: uid(), isin: el.dataset.i, type: 'K', date: d, qty: q, price: p, cur: 'EUR', costs: c, ...(sheetState.pend ? { potTx: sheetState.pend } : {}) }); });
     if (bad.length) { document.getElementById('m-msg').innerHTML = `<span style="color:#B3261E">Vul stuks én prijs in bij: ${esc(bad.join(', '))}.</span>`; return; }
     if (!out.length) { document.getElementById('m-msg').textContent = 'Vul minstens één belegging in.'; return; }
     inv().tx.push(...out); if (sheetState.pend) inv().done[sheetState.pend] = true; save(); closeSheet(); toast('Storting opgeslagen'); render();
@@ -2116,6 +2154,11 @@ Object.assign(actions, {
   iimport: () => { const inp = document.getElementById('file'); inp.value = ''; inp.onchange = async () => { const f = inp.files[0]; if (!f) return;
     try { invImport(JSON.parse(await f.text())); toast('Beleggingen ingelezen'); ui.tab = 'beleg'; ui.inv = {}; render(); invRefresh(); } catch (e) { toast('Dit bestand kan niet gelezen worden: ' + e.message); } }; inp.click(); },
   iworkersave: () => iWorkerCheck(true),
+  ikeyshow: (v, el) => { const k = document.getElementById('i-key'); if (!k) return; const show = k.type === 'password'; k.type = show ? 'text' : 'password'; el.textContent = show ? 'Verberg sleutel' : 'Toon sleutel'; },
+  ikeynew: () => { const k = document.getElementById('i-key'); if (!k) return; if (k.value && !confirm('De huidige sleutel vervangen door een nieuwe? Zet de nieuwe daarna ook in Cloudflare.')) return;
+    const A_ = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(28)); k.value = [...b].map(x => A_[x % A_.length]).join(''); k.type = 'text';
+    try { navigator.clipboard.writeText(k.value).then(() => toast('Sleutel gekopieerd. Plak hem in Cloudflare als SLEUTEL.'), () => toast('Kopieer de sleutel en plak hem in Cloudflare als SLEUTEL.')); } catch (e) { toast('Kopieer de sleutel en plak hem in Cloudflare als SLEUTEL.'); }
+    document.getElementById('i-wt').textContent = 'Nieuwe sleutel nog niet bewaard. Zet hem in Cloudflare en tik dan op Testen en bewaren.'; },
   iworkertest: () => iWorkerCheck(true),
 });
 /* v29: Worker-adres soepel lezen (met of zonder https://, met of zonder pad), testen en bij succes meteen bewaren */
@@ -2130,24 +2173,25 @@ async function iWorkerCheck(store) {
   const el = document.getElementById('i-wt'), n = iWorkerNorm(val('i-worker'));
   if (!n.ok) { el.innerHTML = `<span style="color:#B3261E">${esc(n.msg)}</span>`; return; }
   document.getElementById('i-worker').value = n.url; el.textContent = 'Verbinden met ' + n.url + '…';
-  const old = inv().worker; inv().worker = n.url;
+  const old = inv().worker, oldK = inv().key; inv().worker = n.url; inv().key = String(val('i-key') || '').trim();
   try {
     const j = await iApi('/api/search?q=IE00B4L5Y983');
     if (!j || !Array.isArray(j.quotes)) throw new Error('onverwacht antwoord');
     save(); el.innerHTML = '<span style="color:#12804f">Werkt en bewaard. ' + (Object.keys(inv().assets).length ? 'De koersen worden nu opgehaald.' : 'Lees nu je beleggingsbestand in (hieronder).') + '</span>';
     toast('Worker-adres bewaard'); invRefresh(true);
   } catch (e) {
-    const msg = /fetch|network|load failed|cors/i.test(e.message || '') || e instanceof TypeError
+    const msg = /sleutel/.test(e.message || '') ? 'Geen toegang: ' + e.message + '. Controleer of de sleutel hier exact dezelfde is als SLEUTEL in Cloudflare.'
+      : /fetch|network|load failed|cors/i.test(e.message || '') || e instanceof TypeError
       ? 'Geen verbinding met de Worker. Controleer of het adres klopt en of de nieuwste worker.js in Cloudflare staat (Edit code → plakken → Deploy). Een oudere versie laat de Budgetplanner niet toe.'
       : 'De Worker antwoordt met een fout: ' + e.message;
     if (store) { save(); el.innerHTML = `<span style="color:#B3261E">${esc(msg)}</span><br>Het adres is wel bewaard. Tik opnieuw op Testen en bewaren zodra de Worker in orde is.`; }
-    else { inv().worker = old; el.innerHTML = `<span style="color:#B3261E">${esc(msg)}</span>`; }
+    else { inv().worker = old; inv().key = oldK; el.innerHTML = `<span style="color:#B3261E">${esc(msg)}</span>`; }
   }
 }
 /* Een beleggingsoverzicht van de losse dashboard-app (of de startdata) overnemen */
 function invImport(d) {
   if (!d || !d.assets || !Array.isArray(d.tx)) throw new Error('geen beleggingsbestand');
-  const I = inv(); const keep = { worker: I.worker, period: I.period, done: I.done || {} };
+  const I = inv(); const keep = { worker: I.worker, key: I.key || '', period: I.period, done: I.done || {} };
   S.inv = Object.assign({ assets: d.assets, tx: d.tx, brokers: d.brokers || [] }, keep); syncBrokers(); invAutoLink(); save();
 }
 function invChange(el) {
@@ -2178,6 +2222,9 @@ function invSettings() {
   return `<div class="card"><span class="h3">Koersen ophalen</span>
   <span class="hint">Vul het adres van je eigen Cloudflare Worker in (eindigt op .workers.dev). Daarheen gaan alleen fondssymbolen en ISIN-codes, nooit bedragen of namen.</span>
   <label class="fld">Worker-adres<input id="i-worker" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="beleggingen.jouwnaam.workers.dev" value="${esc(I.worker || '')}"></label>
+  <label class="fld">Sleutel<input id="i-key" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="dezelfde sleutel als in Cloudflare" value="${esc(I.key || '')}"></label>
+  <div class="grid2"><button class="btn2" data-a="ikeyshow">Toon sleutel</button><button class="btn2" data-a="ikeynew">Nieuwe sleutel maken</button></div>
+  <span class="hint">De sleutel zorgt dat alleen jij je Worker kan gebruiken. Zet dezelfde sleutel in Cloudflare: je Worker → <b>Settings</b> → <b>Variables and Secrets</b> → <b>Add</b>, type <b>Secret</b>, naam <b>SLEUTEL</b>. De sleutel staat alleen op deze telefoon (en in je back-up), nooit in de code op GitHub.</span>
   <button class="btn" data-a="iworkersave">Testen en bewaren</button><span class="hint" id="i-wt">${I.worker ? 'Bewaard: ' + esc(I.worker) : 'Nog geen adres bewaard.'}</span></div>
   <div class="card"><span class="h3">Gegevens</span><span class="hint">${Object.keys(I.assets).length} beleggingen · ${I.tx.length} transacties · ${iGroups().length} brokers. Ze zitten mee in je gewone back-up.</span>
   <button class="btn2" data-a="iimport">Beleggingsbestand inlezen (vervangt je beleggingen)</button></div>
