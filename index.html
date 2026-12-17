@@ -987,7 +987,7 @@ function viewSettings() {
   <label class="fld">Dag van automatisch sparen<input type="number" min="1" max="28" value="${S.settings.spaarDag}" data-ch="spaardag"></label>
   <button class="btn2 red" data-a="wipe">Alle gegevens wissen</button>
   <span class="hint" id="stor">Opslag gebruikt: ${Math.max(1, Math.round(JSON.stringify(S).length / 1024))} kB${idb ? '' : ' (beperkte opslag: ongeveer 5.000 kB)'}.</span>
-  <span class="hint">Budgetplanner · versie 28 · alles blijft op dit toestel.</span></div>
+  <span class="hint">Budgetplanner · versie 29 · alles blijft op dit toestel.</span></div>
   </div>`;
 }
 
@@ -2083,9 +2083,35 @@ Object.assign(actions, {
   itopauto: () => { const a = inv().assets[ui.inv.a]; a.topManual = false; save(); closeSheet(); iTopLoad(ui.inv.a, true); },
   iimport: () => { const inp = document.getElementById('file'); inp.value = ''; inp.onchange = async () => { const f = inp.files[0]; if (!f) return;
     try { invImport(JSON.parse(await f.text())); toast('Beleggingen ingelezen'); ui.tab = 'beleg'; ui.inv = {}; render(); invRefresh(); } catch (e) { toast('Dit bestand kan niet gelezen worden: ' + e.message); } }; inp.click(); },
-  iworkersave: () => { let u = (val('i-worker') || '').trim(); if (u && !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev\/?$/i.test(u)) { toast('Gebruik het adres dat eindigt op .workers.dev'); return; } inv().worker = u.replace(/\/+$/, ''); save(); toast('Worker-adres bewaard'); render(); invRefresh(); },
-  iworkertest: async () => { const el = document.getElementById('i-wt'); el.textContent = 'Testen…'; try { const old = inv().worker; inv().worker = (val('i-worker') || '').trim().replace(/\/+$/, ''); const j = await iApi('/api/search?q=IE00B4L5Y983'); inv().worker = old; el.textContent = (j.quotes || []).length ? 'Werkt: de Worker antwoordt.' : 'De Worker antwoordt, maar vond niets.'; } catch (e) { el.textContent = 'Lukt niet: ' + e.message; } }
+  iworkersave: () => iWorkerCheck(true),
+  iworkertest: () => iWorkerCheck(true),
 });
+/* v29: Worker-adres soepel lezen (met of zonder https://, met of zonder pad), testen en bij succes meteen bewaren */
+function iWorkerNorm(u) {
+  u = String(u || '').trim().replace(/\s+/g, ''); if (!u) return { ok: false, msg: 'Vul het adres van je Worker in.' };
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  let h; try { h = new URL(u); } catch (e) { return { ok: false, msg: 'Dat is geen geldig webadres.' }; }
+  if (!/\.workers\.dev$/i.test(h.hostname)) return { ok: false, msg: 'Het adres moet eindigen op .workers.dev (bv. beleggingen.jouwnaam.workers.dev). Je vindt het in Cloudflare bij je Worker, onder "Domains & Routes" of bovenaan na Deploy.' };
+  return { ok: true, url: 'https://' + h.hostname.toLowerCase() };
+}
+async function iWorkerCheck(store) {
+  const el = document.getElementById('i-wt'), n = iWorkerNorm(val('i-worker'));
+  if (!n.ok) { el.innerHTML = `<span style="color:#B3261E">${esc(n.msg)}</span>`; return; }
+  document.getElementById('i-worker').value = n.url; el.textContent = 'Verbinden met ' + n.url + '…';
+  const old = inv().worker; inv().worker = n.url;
+  try {
+    const j = await iApi('/api/search?q=IE00B4L5Y983');
+    if (!j || !Array.isArray(j.quotes)) throw new Error('onverwacht antwoord');
+    save(); el.innerHTML = '<span style="color:#12804f">Werkt en bewaard. ' + (Object.keys(inv().assets).length ? 'De koersen worden nu opgehaald.' : 'Lees nu je beleggingsbestand in (hieronder).') + '</span>';
+    toast('Worker-adres bewaard'); invRefresh(true);
+  } catch (e) {
+    const msg = /fetch|network|load failed|cors/i.test(e.message || '') || e instanceof TypeError
+      ? 'Geen verbinding met de Worker. Controleer of het adres klopt en of de nieuwste worker.js in Cloudflare staat (Edit code → plakken → Deploy). Een oudere versie laat de Budgetplanner niet toe.'
+      : 'De Worker antwoordt met een fout: ' + e.message;
+    if (store) { save(); el.innerHTML = `<span style="color:#B3261E">${esc(msg)}</span><br>Het adres is wel bewaard. Tik opnieuw op Testen en bewaren zodra de Worker in orde is.`; }
+    else { inv().worker = old; el.innerHTML = `<span style="color:#B3261E">${esc(msg)}</span>`; }
+  }
+}
 /* Een beleggingsoverzicht van de losse dashboard-app (of de startdata) overnemen */
 function invImport(d) {
   if (!d || !d.assets || !Array.isArray(d.tx)) throw new Error('geen beleggingsbestand');
@@ -2106,8 +2132,8 @@ function invSettings() {
   const I = inv(), linked = S.pots.filter(p => p.group === 'eigen' && p.sub === 'beleggingen');
   return `<div class="card"><span class="h3">Koersen ophalen</span>
   <span class="hint">Vul het adres van je eigen Cloudflare Worker in (eindigt op .workers.dev). Daarheen gaan alleen fondssymbolen en ISIN-codes, nooit bedragen of namen.</span>
-  <label class="fld">Worker-adres<input id="i-worker" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://beleggingen.jouwnaam.workers.dev" value="${esc(I.worker || '')}"></label>
-  <div class="grid2"><button class="btn2" data-a="iworkertest">Testen</button><button class="btn2" data-a="iworkersave">Bewaar</button></div><span class="hint" id="i-wt"></span></div>
+  <label class="fld">Worker-adres<input id="i-worker" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="beleggingen.jouwnaam.workers.dev" value="${esc(I.worker || '')}"></label>
+  <button class="btn" data-a="iworkersave">Testen en bewaren</button><span class="hint" id="i-wt">${I.worker ? 'Bewaard: ' + esc(I.worker) : 'Nog geen adres bewaard.'}</span></div>
   <div class="card"><span class="h3">Gegevens</span><span class="hint">${Object.keys(I.assets).length} beleggingen · ${I.tx.length} transacties · ${iGroups().length} brokers. Ze zitten mee in je gewone back-up.</span>
   <button class="btn2" data-a="iimport">Beleggingsbestand inlezen (vervangt je beleggingen)</button></div>
   <div class="card"><span class="h3">Gekoppelde spaarpotten</span><span class="hint">Koppel een pot onder Beleggingen aan een broker. De pot toont dan ook de marktwaarde, en elke nieuwe storting naar die pot komt klaar te staan om te verdelen. Koppelen doe je in het blad van de pot (Sparen → tik op de pot).</span>
